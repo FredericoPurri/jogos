@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Adivinhe o Número</title>
+  <style>
+    /* ===== Reset & Base ===== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-primary: #0f0f1a;
+      --bg-secondary: #1a1a2e;
+      --bg-card: #16213e;
+      --accent: #e94560;
+      --accent-hover: #ff6b81;
+      --accent-glow: rgba(233, 69, 96, 0.4);
+      --success: #00d9a5;
+      --success-glow: rgba(0, 217, 165, 0.3);
+      --warning: #ffc107;
+      --text-primary: #eaeaea;
+      --text-secondary: #a0a0b8;
+      --border: rgba(255, 255, 255, 0.08);
+      --radius: 16px;
+      --radius-sm: 10px;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-primary);
+      background-image:
+        radial-gradient(ellipse at 20% 0%, rgba(233, 69, 96, 0.15) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 100%, rgba(0, 217, 165, 0.1) 0%, transparent 50%);
+      color: var(--text-primary);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow-x: hidden;
+    }
+
+    /* ===== Layout ===== */
+    .container {
+      width: 100%;
+      max-width: 480px;
+      animation: fadeInUp 0.6s ease-out;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(24px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-8px); }
+      40%, 80% { transform: translateX(8px); }
+    }
+
+    @keyframes celebrate {
+      0% { transform: scale(0.8); opacity: 0; }
+      50% { transform: scale(1.1); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(-12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    /* ===== Header ===== */
+    header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    header h1 {
+      font-size: clamp(1.75rem, 5vw, 2.25rem);
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--accent), var(--success));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      color: var(--text-secondary);
+      margin-top: 0.5rem;
+      font-size: 0.95rem;
+    }
+
+    /* ===== Screens ===== */
+    .screen {
+      display: none;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* ===== Cards ===== */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+    }
+
+    /* ===== Menu Screen ===== */
+    .difficulty-grid {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .difficulty-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 1rem 1.25rem;
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-size: 1rem;
+      cursor: pointer;
+      transition: var(--transition);
+      text-align: left;
+    }
+
+    .difficulty-btn:hover,
+    .difficulty-btn:focus-visible {
+      border-color: var(--accent);
+      background: rgba(233, 69, 96, 0.1);
+      transform: translateY(-2px);
+      outline: none;
+    }
+
+    .difficulty-btn .label {
+      font-weight: 600;
+    }
+
+    .difficulty-btn .range {
+      color: var(--text-secondary);
+      font-size: 0.85rem;
+    }
+
+    .difficulty-btn .best-score {
+      font-size: 0.8rem;
+      color: var(--success);
+      background: rgba(0, 217, 165, 0.15);
+      padding: 0.25rem 0.6rem;
+      border-radius: 20px;
+    }
+
+    .difficulty-btn.easy { border-left: 4px solid var(--success); }
+    .difficulty-btn.medium { border-left: 4px solid var(--warning); }
+    .difficulty-btn.hard { border-left: 4px solid var(--accent); }
+
+    /* ===== Game Screen ===== */
+    .game-info {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .info-badge {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: var(--bg-secondary);
+      padding: 0.5rem 1rem;
+      border-radius: 20px;
+      font-size: 0.9rem;
+    }
+
+    .info-badge strong {
+      color: var(--accent);
+    }
+
+    .hint-display {
+      text-align: center;
+      padding: 1.25rem;
+      min-height: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hint-text {
+      font-size: 1.1rem;
+      color: var(--text-secondary);
+      transition: var(--transition);
+    }
+
+    .hint-text.higher {
+      color: var(--warning);
+    }
+
+    .hint-text.lower {
+      color: #64b5f6;
+    }
+
+    .hint-text.correct {
+      color: var(--success);
+      font-size: 1.25rem;
+      font-weight: 600;
+      animation: pulse 0.6s ease;
+    }
+
+    .hint-text.shake {
+      animation: shake 0.4s ease;
+    }
+
+    /* ===== Input Area ===== */
+    .guess-form {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .guess-input {
+      flex: 1;
+      padding: 0.875rem 1rem;
+      font-size: 1.25rem;
+      text-align: center;
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      transition: var(--transition);
+      -moz-appearance: textfield;
+    }
+
+    .guess-input::-webkit-outer-spin-button,
+    .guess-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .guess-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .btn {
+      padding: 0.875rem 1.5rem;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: var(--transition);
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #c73e54);
+      color: white;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    .btn-primary:hover,
+    .btn-primary:focus-visible {
+      background: linear-gradient(135deg, var(--accent-hover), var(--accent));
+      transform: translateY(-2px);
+      outline: none;
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .btn-secondary {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover,
+    .btn-secondary:focus-visible {
+      background: rgba(255, 255, 255, 0.08);
+      outline: none;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    /* ===== Guess History ===== */
+    .history-section h3 {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      margin-bottom: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .history-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      max-height: 120px;
+      overflow-y: auto;
+      padding-right: 0.25rem;
+    }
+
+    .history-list::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .history-list::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 4px;
+    }
+
+    .history-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.75rem;
+      background: var(--bg-secondary);
+      border-radius: 20px;
+      font-size: 0.85rem;
+      animation: slideIn 0.3s ease;
+    }
+
+    .history-item.higher::before {
+      content: '↑';
+      color: var(--warning);
+    }
+
+    .history-item.lower::before {
+      content: '↓';
+      color: #64b5f6;
+    }
+
+    .history-empty {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      font-style: italic;
+    }
+
+    /* ===== Win Screen ===== */
+    .win-screen .card {
+      text-align: center;
+      animation: celebrate 0.6s ease;
+    }
+
+    .win-icon {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+      animation: pulse 1.5s ease infinite;
+    }
+
+    .win-screen h2 {
+      font-size: 1.75rem;
+      margin-bottom: 0.5rem;
+      color: var(--success);
+    }
+
+    .win-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      margin: 1.5rem 0;
+    }
+
+    .stat-box {
+      background: var(--bg-secondary);
+      padding: 1rem;
+      border-radius: var(--radius-sm);
+    }
+
+    .stat-box .value {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .stat-box .label {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-top: 0.25rem;
+    }
+
+    .new-record {
+      background: linear-gradient(135deg, rgba(0, 217, 165, 0.2), rgba(0, 217, 165, 0.05));
+      border: 1px solid var(--success);
+      color: var(--success);
+      padding: 0.75rem 1rem;
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      margin-bottom: 1rem;
+      animation: pulse 1s ease infinite;
+    }
+
+    .win-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* ===== Footer ===== */
+    .game-actions {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+    }
+
+    .game-actions .btn {
+      flex: 1;
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 400px) {
+      .guess-form {
+        flex-direction: column;
+      }
+
+      .btn-primary {
+        width: 100%;
+      }
+
+      .game-info {
+        justify-content: center;
+      }
+    }
+
+    @media (min-width: 481px) {
+      .container {
+        max-width: 520px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎯 Adivinhe o Número</h1>
+      <p>Descubra o número secreto com o mínimo de tentativas!</p>
+    </header>
+
+    <!-- ===== Tela do Menu ===== -->
+    <section id="menu-screen" class="screen active">
+      <div class="card">
+        <h2 style="margin-bottom: 1rem; font-size: 1.1rem;">Escolha a dificuldade</h2>
+        <div class="difficulty-grid">
+          <button class="difficulty-btn easy" data-difficulty="easy">
+            <div>
+              <div class="label">🟢 Fácil</div>
+              <div class="range">Números de 1 a 50</div>
+            </div>
+            <span class="best-score" id="best-easy">—</span>
+          </button>
+          <button class="difficulty-btn medium" data-difficulty="medium">
+            <div>
+              <div class="label">🟡 Médio</div>
+              <div class="range">Números de 1 a 100</div>
+            </div>
+            <span class="best-score" id="best-medium">—</span>
+          </button>
+          <button class="difficulty-btn hard" data-difficulty="hard">
+            <div>
+              <div class="label">🔴 Difícil</div>
+              <div class="range">Números de 1 a 500</div>
+            </div>
+            <span class="best-score" id="best-hard">—</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Tela do Jogo ===== -->
+    <section id="game-screen" class="screen">
+      <div class="card">
+        <div class="game-info">
+          <span class="info-badge">
+            Dificuldade: <strong id="current-difficulty">—</strong>
+          </span>
+          <span class="info-badge">
+            Tentativas: <strong id="attempt-count">0</strong>
+          </span>
+        </div>
+
+        <div class="hint-display">
+          <p class="hint-text" id="hint-text">
+            Digite um número entre <span id="range-min">1</span> e <span id="range-max">100</span>
+          </p>
+        </div>
+
+        <form class="guess-form" id="guess-form">
+          <input
+            type="number"
+            class="guess-input"
+            id="guess-input"
+            placeholder="?"
+            autocomplete="off"
+            inputmode="numeric"
+            required
+          >
+          <button type="submit" class="btn btn-primary" id="guess-btn">Adivinhar</button>
+        </form>
+      </div>
+
+      <div class="card history-section">
+        <h3>Histórico de palpites</h3>
+        <div class="history-list" id="history-list">
+          <span class="history-empty">Nenhum palpite ainda...</span>
+        </div>
+      </div>
+
+      <div class="game-actions">
+        <button class="btn btn-secondary" id="new-game-btn">Novo Jogo</button>
+        <button class="btn btn-secondary" id="menu-btn">Menu</button>
+      </div>
+    </section>
+
+    <!-- ===== Tela de Vitória ===== -->
+    <section id="win-screen" class="screen win-screen">
+      <div class="card">
+        <div class="win-icon">🏆</div>
+        <h2>Parabéns!</h2>
+        <p style="color: var(--text-secondary);">
+          Você acertou o número <strong id="win-number" style="color: var(--success);">—</strong>!
+        </p>
+
+        <div id="new-record-badge" class="new-record" style="display: none;">
+          🎉 Novo recorde! Melhor pontuação!
+        </div>
+
+        <div class="win-stats">
+          <div class="stat-box">
+            <div class="value" id="win-attempts">—</div>
+            <div class="label">Tentativas</div>
+          </div>
+          <div class="stat-box">
+            <div class="value" id="win-best">—</div>
+            <div class="label">Melhor recorde</div>
+          </div>
+        </div>
+
+        <div class="win-actions">
+          <button class="btn btn-primary" id="play-again-btn">Jogar Novamente</button>
+          <button class="btn btn-secondary" id="win-menu-btn">Voltar ao Menu</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* ============================================================
+       ADIVINHE O NÚMERO — Jogo completo em HTML5
+       ============================================================ */
+
+    // ----- Configuração das dificuldades -----
+    const DIFFICULTIES = {
+      easy:   { label: 'Fácil',   min: 1, max: 50,  key: 'easy' },
+      medium: { label: 'Médio',   min: 1, max: 100, key: 'medium' },
+      hard:   { label: 'Difícil', min: 1, max: 500, key: 'hard' }
+    };
+
+    const STORAGE_KEY = 'adivinhe-numero-best-scores';
+
+    // ----- Estado do jogo -----
+    let state = {
+      difficulty: null,
+      secretNumber: 0,
+      attempts: 0,
+      guesses: [],
+      gameOver: false
+    };
+
+    // ----- Referências DOM -----
+    const screens = {
+      menu: document.getElementById('menu-screen'),
+      game: document.getElementById('game-screen'),
+      win: document.getElementById('win-screen')
+    };
+
+    const elements = {
+      currentDifficulty: document.getElementById('current-difficulty'),
+      attemptCount: document.getElementById('attempt-count'),
+      rangeMin: document.getElementById('range-min'),
+      rangeMax: document.getElementById('range-max'),
+      hintText: document.getElementById('hint-text'),
+      guessInput: document.getElementById('guess-input'),
+      guessForm: document.getElementById('guess-form'),
+      guessBtn: document.getElementById('guess-btn'),
+      historyList: document.getElementById('history-list'),
+      winNumber: document.getElementById('win-number'),
+      winAttempts: document.getElementById('win-attempts'),
+      winBest: document.getElementById('win-best'),
+      newRecordBadge: document.getElementById('new-record-badge'),
+      bestEasy: document.getElementById('best-easy'),
+      bestMedium: document.getElementById('best-medium'),
+      bestHard: document.getElementById('best-hard')
+    };
+
+    /* ============================================================
+       Web Audio API — Sons simples gerados proceduralmente
+       ============================================================ */
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+
+    /** Inicializa o contexto de áudio (requer interação do usuário) */
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    /** Toca um tom com frequência, duração e tipo de onda */
+    function playTone(frequency, duration, type = 'sine', volume = 0.3) {
+      if (!audioCtx) return;
+
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+
+      gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+      oscillator.start(audioCtx.currentTime);
+      oscillator.stop(audioCtx.currentTime + duration);
+    }
+
+    /** Som de palpite errado (dica maior/menor) */
+    function playWrongSound() {
+      playTone(220, 0.15, 'square', 0.15);
+      setTimeout(() => playTone(180, 0.15, 'square', 0.12), 80);
+    }
+
+    /** Som de palpite correto */
+    function playCorrectSound() {
+      playTone(523, 0.12, 'sine', 0.25);
+      setTimeout(() => playTone(659, 0.12, 'sine', 0.25), 100);
+      setTimeout(() => playTone(784, 0.2, 'sine', 0.3), 200);
+    }
+
+    /** Som de vitória (fanfarra curta) */
+    function playWinSound() {
+      const notes = [523, 659, 784, 1047];
+      notes.forEach((freq, i) => {
+        setTimeout(() => playTone(freq, 0.25, 'sine', 0.3), i * 120);
+      });
+    }
+
+    /* ============================================================
+       localStorage — Melhores pontuações por dificuldade
+       ============================================================ */
+
+    /** Carrega os recordes salvos do localStorage */
+    function loadBestScores() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        return saved ? JSON.parse(saved) : { easy: null, medium: null, hard: null };
+      } catch {
+        return { easy: null, medium: null, hard: null };
+      }
+    }
+
+    /** Salva um novo recorde se for melhor que o anterior */
+    function saveBestScore(difficulty, attempts) {
+      const scores = loadBestScores();
+      const current = scores[difficulty];
+
+      if (current === null || attempts < current) {
+        scores[difficulty] = attempts;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(scores));
+        return true; // Novo recorde!
+      }
+      return false;
+    }
+
+    /** Atualiza a exibição dos recordes no menu */
+    function updateBestScoreDisplay() {
+      const scores = loadBestScores();
+
+      elements.bestEasy.textContent = scores.easy !== null
+        ? `🏅 ${scores.easy} tent.` : '—';
+      elements.bestMedium.textContent = scores.medium !== null
+        ? `🏅 ${scores.medium} tent.` : '—';
+      elements.bestHard.textContent = scores.hard !== null
+        ? `🏅 ${scores.hard} tent.` : '—';
+    }
+
+    /* ============================================================
+       Navegação entre telas
+       ============================================================ */
+
+    /** Exibe uma tela e oculta as demais */
+    function showScreen(screenName) {
+      Object.values(screens).forEach(s => s.classList.remove('active'));
+      screens[screenName].classList.add('active');
+    }
+
+    /* ============================================================
+       Lógica do jogo
+       ============================================================ */
+
+    /** Gera número aleatório entre min e max (inclusive) */
+    function randomInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    /** Inicia um novo jogo com a dificuldade selecionada */
+    function startGame(difficultyKey) {
+      initAudio();
+
+      const diff = DIFFICULTIES[difficultyKey];
+      state = {
+        difficulty: difficultyKey,
+        secretNumber: randomInt(diff.min, diff.max),
+        attempts: 0,
+        guesses: [],
+        gameOver: false
+      };
+
+      // Atualiza interface
+      elements.currentDifficulty.textContent = diff.label;
+      elements.rangeMin.textContent = diff.min;
+      elements.rangeMax.textContent = diff.max;
+      elements.attemptCount.textContent = '0';
+      elements.hintText.textContent = `Digite um número entre ${diff.min} e ${diff.max}`;
+      elements.hintText.className = 'hint-text';
+      elements.guessInput.min = diff.min;
+      elements.guessInput.max = diff.max;
+      elements.guessInput.value = '';
+      elements.guessInput.disabled = false;
+      elements.guessBtn.disabled = false;
+      renderHistory();
+
+      showScreen('game');
+      elements.guessInput.focus();
+    }
+
+    /** Processa um palpite do jogador */
+    function processGuess(guess) {
+      if (state.gameOver) return;
+
+      const diff = DIFFICULTIES[state.difficulty];
+
+      // Validação do intervalo
+      if (guess < diff.min || guess > diff.max) {
+        elements.hintText.textContent = `Digite um número entre ${diff.min} e ${diff.max}!`;
+        elements.hintText.className = 'hint-text shake';
+        playWrongSound();
+        setTimeout(() => {
+          elements.hintText.classList.remove('shake');
+        }, 400);
+        return;
+      }
+
+      // Evita repetir o mesmo palpite
+      if (state.guesses.some(g => g.value === guess)) {
+        elements.hintText.textContent = 'Você já tentou esse número!';
+        elements.hintText.className = 'hint-text shake';
+        playWrongSound();
+        setTimeout(() => {
+          elements.hintText.classList.remove('shake');
+        }, 400);
+        return;
+      }
+
+      state.attempts++;
+      elements.attemptCount.textContent = state.attempts;
+
+      let hintType;
+
+      if (guess === state.secretNumber) {
+        // Acertou!
+        hintType = 'correct';
+        state.guesses.push({ value: guess, hint: hintType });
+        renderHistory();
+
+        elements.hintText.textContent = '🎉 Correto! Você acertou!';
+        elements.hintText.className = 'hint-text correct';
+        playCorrectSound();
+
+        state.gameOver = true;
+        elements.guessInput.disabled = true;
+        elements.guessBtn.disabled = true;
+
+        setTimeout(() => showWinScreen(), 800);
+        return;
+
+      } else if (guess < state.secretNumber) {
+        hintType = 'higher';
+        elements.hintText.textContent = `📈 Maior! O número é maior que ${guess}`;
+        elements.hintText.className = 'hint-text higher';
+        playWrongSound();
+      } else {
+        hintType = 'lower';
+        elements.hintText.textContent = `📉 Menor! O número é menor que ${guess}`;
+        elements.hintText.className = 'hint-text lower';
+        playWrongSound();
+      }
+
+      state.guesses.push({ value: guess, hint: hintType });
+      renderHistory();
+      elements.guessInput.value = '';
+      elements.guessInput.focus();
+    }
+
+    /** Renderiza o histórico de palpites */
+    function renderHistory() {
+      if (state.guesses.length === 0) {
+        elements.historyList.innerHTML = '<span class="history-empty">Nenhum palpite ainda...</span>';
+        return;
+      }
+
+      elements.historyList.innerHTML = state.guesses
+        .map(g => `<span class="history-item ${g.hint}">${g.value}</span>`)
+        .join('');
+    }
+
+    /** Exibe a tela de vitória com estatísticas */
+    function showWinScreen() {
+      const diff = DIFFICULTIES[state.difficulty];
+      const scores = loadBestScores();
+      const isNewRecord = saveBestScore(state.difficulty, state.attempts);
+
+      elements.winNumber.textContent = state.secretNumber;
+      elements.winAttempts.textContent = state.attempts;
+      elements.winBest.textContent = scores[state.difficulty] ?? state.attempts;
+      elements.newRecordBadge.style.display = isNewRecord ? 'block' : 'none';
+
+      playWinSound();
+      updateBestScoreDisplay();
+      showScreen('win');
+    }
+
+    /* ============================================================
+       Event Listeners
+       ============================================================ */
+
+    // Seleção de dificuldade no menu
+    document.querySelectorAll('.difficulty-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        startGame(btn.dataset.difficulty);
+      });
+    });
+
+    // Envio do formulário de palpite
+    elements.guessForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      initAudio();
+      const value = parseInt(elements.guessInput.value, 10);
+      if (!isNaN(value)) {
+        processGuess(value);
+      }
+    });
+
+    // Novo jogo (mesma dificuldade)
+    document.getElementById('new-game-btn').addEventListener('click', () => {
+      if (state.difficulty) startGame(state.difficulty);
+    });
+
+    // Voltar ao menu (durante o jogo)
+    document.getElementById('menu-btn').addEventListener('click', () => {
+      showScreen('menu');
+      updateBestScoreDisplay();
+    });
+
+    // Jogar novamente (tela de vitória)
+    document.getElementById('play-again-btn').addEventListener('click', () => {
+      if (state.difficulty) startGame(state.difficulty);
+    });
+
+    // Voltar ao menu (tela de vitória)
+    document.getElementById('win-menu-btn').addEventListener('click', () => {
+      showScreen('menu');
+      updateBestScoreDisplay();
+    });
+
+    // Inicialização ao carregar a página
+    updateBestScoreDisplay();
+  </script>
+</body>
+</html>

@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Jogo da Velha</title>
+  <style>
+    /* ===== Variáveis e reset ===== */
+    :root {
+      --bg-primary: #0f0f1a;
+      --bg-secondary: #1a1a2e;
+      --bg-card: #16213e;
+      --accent: #e94560;
+      --accent-glow: rgba(233, 69, 96, 0.4);
+      --player-x: #00d9ff;
+      --player-o: #ff6b6b;
+      --text: #eaeaea;
+      --text-muted: #8892b0;
+      --win-glow: #ffd700;
+      --border: rgba(255, 255, 255, 0.08);
+      --radius: 16px;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-primary);
+      background-image:
+        radial-gradient(ellipse at 20% 50%, rgba(233, 69, 96, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 20%, rgba(0, 217, 255, 0.06) 0%, transparent 50%);
+      color: var(--text);
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow-x: hidden;
+    }
+
+    /* ===== Layout principal ===== */
+    .app {
+      width: 100%;
+      max-width: 480px;
+      animation: fadeIn 0.6s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    h1 {
+      font-size: clamp(1.8rem, 5vw, 2.4rem);
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--player-x), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin-top: 0.25rem;
+    }
+
+    /* ===== Telas (menu / jogo) ===== */
+    .screen {
+      display: none;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* ===== Menu de seleção ===== */
+    .menu-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 2rem;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+
+    .menu-card h2 {
+      font-size: 1.2rem;
+      margin-bottom: 1.5rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .mode-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.9rem 1.5rem;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+      font-family: inherit;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #c73e54);
+      color: white;
+      box-shadow: 0 4px 15px var(--accent-glow);
+    }
+
+    .btn-primary:hover, .btn-primary:focus-visible {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px var(--accent-glow);
+    }
+
+    .btn-secondary {
+      background: var(--bg-secondary);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover, .btn-secondary:focus-visible {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--player-x);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-icon {
+      font-size: 1.3rem;
+    }
+
+    /* ===== Estatísticas ===== */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+      margin-top: 1.5rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .stat-item {
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--player-x);
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 0.15rem;
+    }
+
+    .stat-item:nth-child(2) .stat-value { color: var(--text-muted); }
+    .stat-item:nth-child(3) .stat-value { color: var(--player-o); }
+
+    /* ===== Área do jogo ===== */
+    .game-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .turn-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.95rem;
+      color: var(--text-muted);
+    }
+
+    .turn-indicator .symbol {
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 1.1rem;
+      border-radius: 8px;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    .turn-indicator .symbol.x {
+      color: var(--player-x);
+      background: rgba(0, 217, 255, 0.15);
+    }
+
+    .turn-indicator .symbol.o {
+      color: var(--player-o);
+      background: rgba(255, 107, 107, 0.15);
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    .status-message {
+      text-align: center;
+      font-size: 1.1rem;
+      font-weight: 600;
+      min-height: 1.5rem;
+      transition: var(--transition);
+    }
+
+    .status-message.win { color: var(--win-glow); }
+    .status-message.draw { color: var(--text-muted); }
+
+    /* ===== Tabuleiro ===== */
+    .board-wrapper {
+      position: relative;
+      aspect-ratio: 1;
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 8px;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-card);
+      border-radius: var(--radius);
+      padding: 12px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+
+    .cell {
+      background: var(--bg-secondary);
+      border: 2px solid transparent;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(2.5rem, 12vw, 4rem);
+      font-weight: 700;
+      cursor: pointer;
+      transition: var(--transition);
+      position: relative;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .cell:hover:not(.taken):not(.disabled) {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .cell.taken {
+      cursor: default;
+    }
+
+    .cell.disabled {
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    .cell.x {
+      color: var(--player-x);
+      animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .cell.o {
+      color: var(--player-o);
+      animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Células vencedoras */
+    .cell.winner {
+      background: rgba(255, 215, 0, 0.12);
+      border-color: var(--win-glow);
+      animation: winPulse 0.8s ease-in-out infinite alternate;
+    }
+
+    @keyframes winPulse {
+      from { box-shadow: 0 0 8px rgba(255, 215, 0, 0.3); }
+      to { box-shadow: 0 0 20px rgba(255, 215, 0, 0.6); }
+    }
+
+    /* Linha vencedora SVG overlay */
+    .win-line {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      width: calc(100% - 24px);
+      height: calc(100% - 24px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+
+    .win-line.visible {
+      opacity: 1;
+    }
+
+    .win-line line {
+      stroke: var(--win-glow);
+      stroke-width: 6;
+      stroke-linecap: round;
+      filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.8));
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawLine 0.6s ease forwards 0.2s;
+    }
+
+    @keyframes drawLine {
+      to { stroke-dashoffset: 0; }
+    }
+
+    /* ===== Controles do jogo ===== */
+    .game-controls {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .game-controls .btn {
+      flex: 1;
+      min-width: 140px;
+      max-width: 200px;
+    }
+
+    .btn-back {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 0.6rem 1rem;
+      font-size: 0.9rem;
+    }
+
+    .btn-back:hover {
+      color: var(--text);
+      border-color: var(--text-muted);
+    }
+
+    /* ===== Modal de resultado ===== */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 100;
+      opacity: 0;
+      visibility: hidden;
+      transition: var(--transition);
+    }
+
+    .overlay.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .result-modal {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 2rem;
+      text-align: center;
+      max-width: 320px;
+      width: 100%;
+      transform: scale(0.9);
+      transition: transform 0.3s ease;
+      box-shadow: var(--shadow);
+    }
+
+    .overlay.visible .result-modal {
+      transform: scale(1);
+    }
+
+    .result-modal h3 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .result-modal p {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+    }
+
+    .result-modal .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    /* ===== Responsivo ===== */
+    @media (max-width: 380px) {
+      .menu-card { padding: 1.5rem; }
+      .stats { gap: 0.25rem; }
+      .stat-value { font-size: 1.2rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Jogo da Velha</h1>
+      <p class="subtitle">Clássico divertido para todos</p>
+    </header>
+
+    <!-- ===== Tela do Menu ===== -->
+    <section id="menu-screen" class="screen active" aria-label="Menu principal">
+      <div class="menu-card">
+        <h2>Escolha o modo de jogo</h2>
+        <div class="mode-buttons">
+          <button class="btn btn-primary" id="btn-1player" type="button">
+            <span class="btn-icon">🤖</span>
+            1 Jogador vs IA
+          </button>
+          <button class="btn btn-secondary" id="btn-2players" type="button">
+            <span class="btn-icon">👥</span>
+            2 Jogadores
+          </button>
+        </div>
+
+        <!-- Estatísticas salvas no localStorage -->
+        <div class="stats" aria-label="Estatísticas">
+          <div class="stat-item">
+            <div class="stat-value" id="stat-x">0</div>
+            <div class="stat-label">Vitórias X</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="stat-draw">0</div>
+            <div class="stat-label">Empates</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="stat-o">0</div>
+            <div class="stat-label">Vitórias O</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Tela do Jogo ===== -->
+    <section id="game-screen" class="screen" aria-label="Área de jogo">
+      <div class="game-header">
+        <button class="btn btn-back" id="btn-menu" type="button" aria-label="Voltar ao menu">← Menu</button>
+        <div class="turn-indicator" id="turn-indicator">
+          <span>Vez de</span>
+          <span class="symbol x" id="current-symbol">X</span>
+        </div>
+      </div>
+
+      <p class="status-message" id="status-message" role="status"></p>
+
+      <div class="board-wrapper">
+        <div class="board" id="board" role="grid" aria-label="Tabuleiro 3 por 3">
+          <!-- Células geradas via JavaScript -->
+        </div>
+        <!-- SVG para desenhar a linha vencedora -->
+        <svg class="win-line" id="win-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <line id="win-line-path" x1="0" y1="0" x2="0" y2="0"/>
+        </svg>
+      </div>
+
+      <div class="game-controls">
+        <button class="btn btn-primary" id="btn-restart" type="button">🔄 Reiniciar</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== Modal de resultado ===== -->
+  <div class="overlay" id="result-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <div class="result-modal">
+      <h3 id="result-title">Fim de jogo!</h3>
+      <p id="result-text"></p>
+      <div class="btn-group">
+        <button class="btn btn-primary" id="btn-play-again" type="button">Jogar novamente</button>
+        <button class="btn btn-secondary" id="btn-result-menu" type="button">Voltar ao menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       JOGO DA VELHA — Lógica principal
+       ============================================================ */
+
+    // ----- Constantes -----
+    const WINNING_LINES = [
+      [0, 1, 2], [3, 4, 5], [6, 7, 8], // linhas
+      [0, 3, 6], [1, 4, 7], [2, 5, 8], // colunas
+      [0, 4, 8], [2, 4, 6]             // diagonais
+    ];
+
+    const STORAGE_KEY = 'jogoDaVelhaStats';
+
+    // Coordenadas centrais das células para a linha SVG (viewBox 0-100)
+    const CELL_CENTERS = [
+      [16.67, 16.67], [50, 16.67], [83.33, 16.67],
+      [16.67, 50],    [50, 50],    [83.33, 50],
+      [16.67, 83.33], [50, 83.33], [83.33, 83.33]
+    ];
+
+    // ----- Estado do jogo -----
+    let board = Array(9).fill(null);
+    let currentPlayer = 'X';
+    let gameMode = null;       // '1p' ou '2p'
+    let gameOver = false;
+    let winningLine = null;
+    let isAiThinking = false;
+
+    // ----- Elementos DOM -----
+    const menuScreen = document.getElementById('menu-screen');
+    const gameScreen = document.getElementById('game-screen');
+    const boardEl = document.getElementById('board');
+    const statusMessage = document.getElementById('status-message');
+    const turnIndicator = document.getElementById('turn-indicator');
+    const currentSymbolEl = document.getElementById('current-symbol');
+    const winLineSvg = document.getElementById('win-line');
+    const winLinePath = document.getElementById('win-line-path');
+    const resultOverlay = document.getElementById('result-overlay');
+    const resultTitle = document.getElementById('result-title');
+    const resultText = document.getElementById('result-text');
+
+    // ----- Web Audio API — sons simples -----
+    let audioCtx = null;
+
+    /** Inicializa o contexto de áudio (requer interação do usuário) */
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    /** Toca um tom com frequência e duração definidas */
+    function playTone(frequency, duration, type = 'sine', volume = 0.15) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.start(audioCtx.currentTime);
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function playMoveSound() { playTone(440, 0.1, 'sine', 0.12); }
+    function playWinSound() {
+      playTone(523, 0.15, 'sine', 0.15);
+      setTimeout(() => playTone(659, 0.15, 'sine', 0.15), 120);
+      setTimeout(() => playTone(784, 0.25, 'sine', 0.15), 240);
+    }
+    function playDrawSound() { playTone(220, 0.3, 'triangle', 0.1); }
+    function playClickSound() { playTone(600, 0.05, 'sine', 0.08); }
+
+    // ----- localStorage — estatísticas -----
+    function loadStats() {
+      try {
+        const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        return data || { x: 0, o: 0, draw: 0 };
+      } catch {
+        return { x: 0, o: 0, draw: 0 };
+      }
+    }
+
+    function saveStats(stats) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
+    }
+
+    function updateStatsDisplay() {
+      const stats = loadStats();
+      document.getElementById('stat-x').textContent = stats.x;
+      document.getElementById('stat-o').textContent = stats.o;
+      document.getElementById('stat-draw').textContent = stats.draw;
+    }
+
+    function recordResult(winner) {
+      const stats = loadStats();
+      if (winner === 'X') stats.x++;
+      else if (winner === 'O') stats.o++;
+      else stats.draw++;
+      saveStats(stats);
+      updateStatsDisplay();
+    }
+
+    // ----- Navegação entre telas -----
+    function showScreen(screen) {
+      menuScreen.classList.remove('active');
+      gameScreen.classList.remove('active');
+      screen.classList.add('active');
+    }
+
+    function startGame(mode) {
+      initAudio();
+      playClickSound();
+      gameMode = mode;
+      resetGame();
+      showScreen(gameScreen);
+      updateTurnDisplay();
+      statusMessage.textContent = mode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+      statusMessage.className = 'status-message';
+    }
+
+    function goToMenu() {
+      playClickSound();
+      hideResultModal();
+      showScreen(menuScreen);
+      gameMode = null;
+    }
+
+    // ----- Tabuleiro -----
+    function createBoard() {
+      boardEl.innerHTML = '';
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement('button');
+        cell.className = 'cell';
+        cell.dataset.index = i;
+        cell.setAttribute('role', 'gridcell');
+        cell.setAttribute('aria-label', `Célula ${i + 1}, vazia`);
+        cell.addEventListener('click', () => handleCellClick(i));
+        boardEl.appendChild(cell);
+      }
+    }
+
+    function resetGame() {
+      board = Array(9).fill(null);
+      currentPlayer = 'X';
+      gameOver = false;
+      winningLine = null;
+      isAiThinking = false;
+      hideWinLine();
+      hideResultModal();
+      statusMessage.textContent = '';
+      statusMessage.className = 'status-message';
+      renderBoard();
+      updateTurnDisplay();
+    }
+
+    function renderBoard() {
+      const cells = boardEl.querySelectorAll('.cell');
+      cells.forEach((cell, i) => {
+        cell.textContent = board[i] || '';
+        cell.className = 'cell';
+        if (board[i]) {
+          cell.classList.add('taken', board[i].toLowerCase());
+          cell.setAttribute('aria-label', `Célula ${i + 1}, ${board[i]}`);
+        } else {
+          cell.setAttribute('aria-label', `Célula ${i + 1}, vazia`);
+        }
+        if (gameOver || isAiThinking) cell.classList.add('disabled');
+        if (winningLine && winningLine.includes(i)) cell.classList.add('winner');
+      });
+    }
+
+    function updateTurnDisplay() {
+      if (gameOver) {
+        turnIndicator.style.visibility = 'hidden';
+        return;
+      }
+      turnIndicator.style.visibility = 'visible';
+      currentSymbolEl.textContent = currentPlayer;
+      currentSymbolEl.className = 'symbol ' + currentPlayer.toLowerCase();
+    }
+
+    // ----- Lógica de vitória -----
+    function checkWinner() {
+      for (const line of WINNING_LINES) {
+        const [a, b, c] = line;
+        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+          return { winner: board[a], line };
+        }
+      }
+      return null;
+    }
+
+    function isBoardFull() {
+      return board.every(cell => cell !== null);
+    }
+
+    // ----- Linha vencedora visual -----
+    function showWinLine(line) {
+      const [a, , c] = line;
+      const [x1, y1] = CELL_CENTERS[a];
+      const [x2, y2] = CELL_CENTERS[c];
+      winLinePath.setAttribute('x1', x1);
+      winLinePath.setAttribute('y1', y1);
+      winLinePath.setAttribute('x2', x2);
+      winLinePath.setAttribute('y2', y2);
+      // Reinicia animação da linha
+      winLinePath.style.animation = 'none';
+      winLinePath.offsetHeight; // força reflow
+      winLinePath.style.animation = '';
+      winLineSvg.classList.add('visible');
+    }
+
+    function hideWinLine() {
+      winLineSvg.classList.remove('visible');
+    }
+
+    // ----- IA simples: tenta ganhar, bloqueia, centro, cantos, aleatório -----
+    function getAvailableMoves() {
+      return board.map((v, i) => v === null ? i : null).filter(v => v !== null);
+    }
+
+    /** Verifica se um jogador venceria ao jogar em `index` */
+    function wouldWin(player, index) {
+      const test = [...board];
+      test[index] = player;
+      return WINNING_LINES.some(([a, b, c]) =>
+        test[a] === player && test[b] === player && test[c] === player
+      );
+    }
+
+    function getAiMove() {
+      const moves = getAvailableMoves();
+      if (moves.length === 0) return null;
+
+      // 1. Tentar ganhar
+      for (const m of moves) {
+        if (wouldWin('O', m)) return m;
+      }
+
+      // 2. Bloquear vitória do jogador
+      for (const m of moves) {
+        if (wouldWin('X', m)) return m;
+      }
+
+      // 3. Centro
+      if (moves.includes(4)) return 4;
+
+      // 4. Cantos
+      const corners = [0, 2, 6, 8].filter(c => moves.includes(c));
+      if (corners.length > 0) {
+        return corners[Math.floor(Math.random() * corners.length)];
+      }
+
+      // 5. Qualquer posição disponível
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+
+    // ----- Ações de jogo -----
+    function handleCellClick(index) {
+      if (gameOver || board[index] || isAiThinking) return;
+      if (gameMode === '1p' && currentPlayer === 'O') return;
+
+      makeMove(index);
+    }
+
+    function makeMove(index) {
+      board[index] = currentPlayer;
+      playMoveSound();
+      renderBoard();
+
+      const result = checkWinner();
+      if (result) {
+        endGame(result.winner, result.line);
+        return;
+      }
+
+      if (isBoardFull()) {
+        endGame(null);
+        return;
+      }
+
+      currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+      updateTurnDisplay();
+
+      // IA joga após o jogador humano (modo 1 jogador)
+      if (gameMode === '1p' && currentPlayer === 'O' && !gameOver) {
+        isAiThinking = true;
+        renderBoard();
+        setTimeout(() => {
+          const aiMove = getAiMove();
+          if (aiMove !== null) {
+            board[aiMove] = 'O';
+            playMoveSound();
+            isAiThinking = false;
+            renderBoard();
+
+            const aiResult = checkWinner();
+            if (aiResult) {
+              endGame(aiResult.winner, aiResult.line);
+              return;
+            }
+            if (isBoardFull()) {
+              endGame(null);
+              return;
+            }
+            currentPlayer = 'X';
+            updateTurnDisplay();
+          } else {
+            isAiThinking = false;
+            renderBoard();
+          }
+        }, 450);
+      }
+    }
+
+    function endGame(winner, line = null) {
+      gameOver = true;
+      winningLine = line;
+      renderBoard();
+
+      if (line) showWinLine(line);
+
+      if (winner) {
+        playWinSound();
+        const label = gameMode === '1p'
+          ? (winner === 'X' ? 'Você venceu! 🎉' : 'A IA venceu! 🤖')
+          : `Jogador ${winner} venceu! 🎉`;
+        statusMessage.textContent = label;
+        statusMessage.className = 'status-message win';
+        recordResult(winner);
+        showResultModal('Vitória!', label);
+      } else {
+        playDrawSound();
+        statusMessage.textContent = 'Empate! 🤝';
+        statusMessage.className = 'status-message draw';
+        recordResult(null);
+        showResultModal('Empate!', 'Ninguém venceu desta vez.');
+      }
+
+      updateTurnDisplay();
+    }
+
+    // ----- Modal de resultado -----
+    function showResultModal(title, text) {
+      resultTitle.textContent = title;
+      resultText.textContent = text;
+      setTimeout(() => resultOverlay.classList.add('visible'), 600);
+    }
+
+    function hideResultModal() {
+      resultOverlay.classList.remove('visible');
+    }
+
+    // ----- Event listeners -----
+    document.getElementById('btn-1player').addEventListener('click', () => startGame('1p'));
+    document.getElementById('btn-2players').addEventListener('click', () => startGame('2p'));
+    document.getElementById('btn-menu').addEventListener('click', goToMenu);
+    document.getElementById('btn-restart').addEventListener('click', () => {
+      playClickSound();
+      resetGame();
+      statusMessage.textContent = gameMode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+    });
+    document.getElementById('btn-play-again').addEventListener('click', () => {
+      playClickSound();
+      hideResultModal();
+      resetGame();
+      statusMessage.textContent = gameMode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+    });
+    document.getElementById('btn-result-menu').addEventListener('click', goToMenu);
+
+    // Fechar modal ao clicar fora
+    resultOverlay.addEventListener('click', (e) => {
+      if (e.target === resultOverlay) hideResultModal();
+    });
+
+    // ----- Inicialização -----
+    createBoard();
+    updateStatsDisplay();
+  </script>
+</body>
+</html>

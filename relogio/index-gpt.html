@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Quantum Clock</title>
+
+<style>
+:root{
+    --bg-center:#070b14;
+    --bg-edge:#010204;
+}
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+html,body{
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;
+}
+
+body{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+
+    background:
+    radial-gradient(
+        circle at center,
+        var(--bg-center) 0%,
+        #04070d 45%,
+        var(--bg-edge) 100%
+    );
+
+    color:white;
+}
+
+.wrapper{
+    width:min(92vw,550px);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:16px;
+}
+
+.title{
+    font-size:clamp(1rem,3vw,1.5rem);
+    font-weight:300;
+    letter-spacing:0.45em;
+    text-transform:uppercase;
+
+    background:linear-gradient(
+        90deg,
+        #8cf4ff,
+        #ffffff,
+        #ff8fff
+    );
+
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+}
+
+.canvas-container{
+    width:100%;
+    aspect-ratio:1/1;
+    position:relative;
+}
+
+canvas{
+    width:100%;
+    height:100%;
+    display:block;
+}
+
+.controls{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    align-items:center;
+    gap:14px;
+
+    padding:12px 18px;
+
+    border-radius:18px;
+
+    background:rgba(255,255,255,0.06);
+
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+
+    border:1px solid rgba(255,255,255,0.08);
+}
+
+.control-group{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:0.85rem;
+}
+
+select{
+    background:rgba(255,255,255,0.08);
+    color:white;
+    border:none;
+    padding:8px 10px;
+    border-radius:10px;
+    outline:none;
+}
+
+.switch{
+    position:relative;
+    width:54px;
+    height:28px;
+}
+
+.switch input{
+    opacity:0;
+    width:0;
+    height:0;
+}
+
+.slider{
+    position:absolute;
+    inset:0;
+    cursor:pointer;
+    border-radius:50px;
+    background:#3d3d3d;
+    transition:.25s;
+}
+
+.slider:before{
+    content:'';
+    position:absolute;
+    width:22px;
+    height:22px;
+    left:3px;
+    top:3px;
+    border-radius:50%;
+    background:white;
+    transition:.25s;
+}
+
+input:checked + .slider{
+    background:#4ccfff;
+}
+
+input:checked + .slider:before{
+    transform:translateX(26px);
+}
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+
+    <div class="title">Quantum Clock</div>
+
+    <div class="canvas-container">
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div class="controls">
+
+        <div class="control-group">
+            <span>Pulsação</span>
+
+            <label class="switch">
+                <input id="pulseToggle" type="checkbox" checked>
+                <span class="slider"></span>
+            </label>
+        </div>
+
+        <div class="control-group">
+            <span>Tema</span>
+
+            <select id="themeSelect">
+                <option value="neon">Neon Glow</option>
+                <option value="cyber">Cyberpunk</option>
+                <option value="minimal">Minimal Stark</option>
+            </select>
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+/* =====================================================
+   QUANTUM CLOCK
+   Canvas + Física Vetorial + Spring Physics
+   ===================================================== */
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let W = 0;
+let H = 0;
+let DPR = 1;
+
+let centerX = 0;
+let centerY = 0;
+let clockRadius = 0;
+
+/* =====================================================
+   CONFIGURAÇÃO
+   ===================================================== */
+
+const SPRING = 0.07;
+const DAMPING = 0.80;
+
+const STAR_COUNT = 800;
+
+const ringParticles = [];
+const numberParticles = [];
+const handParticles = [];
+
+const stars = [];
+
+let pulseEnabled = true;
+
+const pointer = {
+    x:-9999,
+    y:-9999,
+    active:false
+};
+
+/* =====================================================
+   TEMAS
+   ===================================================== */
+
+const THEMES = {
+
+    neon:{
+        ring:"#61f0ff",
+        numbers:"#8ff6ff",
+        minute:"#7ee8ff",
+        hour:"#b56dff",
+        second:"#ff4dd6",
+        glow:"#61f0ff"
+    },
+
+    cyber:{
+        ring:"#ffe14d",
+        numbers:"#fff08d",
+        minute:"#ffe14d",
+        hour:"#ff38cb",
+        second:"#00ffff",
+        glow:"#ffe14d"
+    },
+
+    minimal:{
+        ring:"#f0f0f0",
+        numbers:"#d9d9d9",
+        minute:"#ffffff",
+        hour:"#cccccc",
+        second:"#aaaaaa",
+        glow:"#ffffff"
+    }
+};
+
+let theme = THEMES.neon;
+
+/* =====================================================
+   PARTÍCULA ELÁSTICA
+   ===================================================== */
+
+class Particle{
+
+    constructor(x,y,size,color){
+
+        this.homeX = x;
+        this.homeY = y;
+
+        this.x = x;
+        this.y = y;
+
+        this.vx = 0;
+        this.vy = 0;
+
+        this.size = size;
+        this.color = color;
+    }
+
+    update(){
+
+        let dx = this.homeX - this.x;
+        let dy = this.homeY - this.y;
+
+        this.vx += dx * SPRING;
+        this.vy += dy * SPRING;
+
+        const mx = this.x - pointer.x;
+        const my = this.y - pointer.y;
+
+        const dist = Math.hypot(mx,my);
+
+        const influence = 95;
+
+        if(pointer.active && dist < influence){
+
+            const force = (influence - dist) / influence;
+
+            const angle = Math.atan2(my,mx);
+
+            /* Repulsão radial */
+            this.vx += Math.cos(angle) * force * 2.6;
+            this.vy += Math.sin(angle) * force * 2.6;
+
+            /* Força orbital */
+            this.vx += -Math.sin(angle) * force * 1.25;
+            this.vy +=  Math.cos(angle) * force * 1.25;
+        }
+
+        this.vx *= DAMPING;
+        this.vy *= DAMPING;
+
+        this.x += this.vx;
+        this.y += this.vy;
+    }
+
+    draw(){
+
+        ctx.fillStyle = this.color;
+
+        ctx.beginPath();
+        ctx.arc(
+            this.x,
+            this.y,
+            this.size,
+            0,
+            Math.PI*2
+        );
+        ctx.fill();
+    }
+}
+
+/* =====================================================
+   POEIRA ESTELAR
+   ===================================================== */
+
+class Star{
+
+    constructor(){
+        this.reset(true);
+    }
+
+    reset(initial=false){
+
+        this.x = Math.random()*W;
+
+        this.y = initial
+            ? Math.random()*H
+            : H + Math.random()*40;
+
+        this.size = Math.random()*1.6 + 0.3;
+        this.speed = Math.random()*0.35 + 0.08;
+
+        this.alpha = Math.random()*0.45 + 0.08;
+    }
+
+    update(){
+
+        this.y -= this.speed;
+
+        if(this.y < -10){
+            this.reset();
+        }
+
+        const dx = this.x - pointer.x;
+        const dy = this.y - pointer.y;
+
+        const dist = Math.hypot(dx,dy);
+
+        if(pointer.active && dist < 120){
+
+            const force = (120-dist)/120;
+
+            this.x += dx * force * 0.035;
+            this.y += dy * force * 0.035;
+
+            this.alpha = Math.min(
+                1,
+                this.alpha + 0.02
+            );
+        }
+        else{
+            this.alpha *= 0.995;
+        }
+    }
+
+    draw(){
+
+        ctx.fillStyle =
+        `rgba(255,255,255,${Math.max(0.08,this.alpha)})`;
+
+        ctx.beginPath();
+        ctx.arc(this.x,this.y,this.size,0,Math.PI*2);
+        ctx.fill();
+    }
+}
+
+/* =====================================================
+   MATRIZES DOS NÚMEROS
+   ===================================================== */
+
+const DIGITS = {
+
+0:[
+"111",
+"101",
+"101",
+"101",
+"111"
+],
+
+1:[
+"010",
+"110",
+"010",
+"010",
+"111"
+],
+
+2:[
+"111",
+"001",
+"111",
+"100",
+"111"
+],
+
+3:[
+"111",
+"001",
+"111",
+"001",
+"111"
+],
+
+4:[
+"101",
+"101",
+"111",
+"001",
+"001"
+],
+
+5:[
+"111",
+"100",
+"111",
+"001",
+"111"
+],
+
+6:[
+"111",
+"100",
+"111",
+"101",
+"111"
+],
+
+7:[
+"111",
+"001",
+"001",
+"001",
+"001"
+],
+
+8:[
+"111",
+"101",
+"111",
+"101",
+"111"
+],
+
+9:[
+"111",
+"101",
+"111",
+"001",
+"111"
+],
+
+10:[
+"010111",
+"110001",
+"010111",
+"010100",
+"111111"
+],
+
+11:[
+"010010",
+"110110",
+"010010",
+"010010",
+"111111"
+],
+
+12:[
+"111111",
+"001101",
+"111101",
+"100101",
+"111111"
+]
+};
+
+/* =====================================================
+   HIGH DPI
+   ===================================================== */
+
+function resizeCanvas(){
+
+    const rect = canvas.getBoundingClientRect();
+
+    DPR = Math.min(window.devicePixelRatio || 1,2);
+
+    canvas.width = rect.width * DPR;
+    canvas.height = rect.height * DPR;
+
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.scale(DPR,DPR);
+
+    W = rect.width;
+    H = rect.height;
+
+    centerX = W/2;
+    centerY = H/2;
+
+    clockRadius = Math.min(W,H)*0.36;
+
+    buildClock();
+}
+
+window.addEventListener("resize",resizeCanvas);
+
+/* =====================================================
+   CONSTRUÇÃO
+   ===================================================== */
+
+function buildClock(){
+
+    ringParticles.length = 0;
+    numberParticles.length = 0;
+
+    const pulseScale = 1;
+
+    /* ARO */
+
+    for(let i=0;i<240;i++){
+
+        const a = (i/240)*Math.PI*2;
+
+        ringParticles.push(
+            new Particle(
+                centerX + Math.cos(a)*clockRadius*pulseScale,
+                centerY + Math.sin(a)*clockRadius*pulseScale,
+                2.2,
+                theme.ring
+            )
+        );
+    }
+
+    buildNumbers();
+}
+
+function buildNumbers(){
+
+    const r = clockRadius*0.80;
+
+    for(let n=1;n<=12;n++){
+
+        const angle = (n/12)*Math.PI*2 - Math.PI/2;
+
+        const cx = centerX + Math.cos(angle)*r;
+        const cy = centerY + Math.sin(angle)*r;
+
+        const pattern = DIGITS[n];
+
+        const rows = pattern.length;
+        const cols = pattern[0].length;
+
+        const scale = 4;
+
+        for(let y=0;y<rows;y++){
+
+            for(let x=0;x<cols;x++){
+
+                if(pattern[y][x] === "1"){
+
+                    numberParticles.push(
+                        new Particle(
+                            cx + (x-cols/2)*scale,
+                            cy + (y-rows/2)*scale,
+                            1.7,
+                            theme.numbers
+                        )
+                    );
+                }
+            }
+        }
+    }
+}
+
+/* =====================================================
+   PONTEIROS
+   ===================================================== */
+
+function buildHandParticles(length,count,angle,color,baseSize){
+
+    for(let i=0;i<count;i++){
+
+        const t = i/(count-1);
+
+        const x =
+            centerX +
+            Math.cos(angle) *
+            length * t;
+
+        const y =
+            centerY +
+            Math.sin(angle) *
+            length * t;
+
+        handParticles.push(
+            new Particle(
+                x,
+                y,
+                baseSize*(1-t*0.7),
+                color
+            )
+        );
+    }
+}
+
+/* =====================================================
+   INPUT UNIFICADO
+   ===================================================== */
+
+function updatePointer(clientX,clientY){
+
+    const rect = canvas.getBoundingClientRect();
+
+    pointer.x = clientX - rect.left;
+    pointer.y = clientY - rect.top;
+    pointer.active = true;
+}
+
+window.addEventListener("pointermove",(e)=>{
+    updatePointer(e.clientX,e.clientY);
+});
+
+window.addEventListener("pointerdown",(e)=>{
+    updatePointer(e.clientX,e.clientY);
+});
+
+window.addEventListener("pointerleave",()=>{
+    pointer.active=false;
+});
+
+window.addEventListener("pointerup",()=>{
+    pointer.active=false;
+});
+
+/* =====================================================
+   ESTRELAS
+   ===================================================== */
+
+function createStars(){
+
+    stars.length = 0;
+
+    for(let i=0;i<STAR_COUNT;i++){
+        stars.push(new Star());
+    }
+}
+
+/* =====================================================
+   TEMPO
+   ===================================================== */
+
+function createClockParticles(){
+
+    handParticles.length = [];
+
+    const now = new Date();
+
+    const ms = now.getMilliseconds();
+
+    const sec =
+    now.getSeconds() + ms/1000;
+
+    const min =
+    now.getMinutes() + sec/60;
+
+    const hour =
+    (now.getHours()%12) + min/60;
+
+    const secAngle =
+    sec/60*Math.PI*2 - Math.PI/2;
+
+    const minAngle =
+    min/60*Math.PI*2 - Math.PI/2;
+
+    const hourAngle =
+    hour/12*Math.PI*2 - Math.PI/2;
+
+    handParticles.length = 0;
+
+    buildHandParticles(
+        clockRadius*0.50,
+        70,
+        hourAngle,
+        theme.hour,
+        4
+    );
+
+    buildHandParticles(
+        clockRadius*0.72,
+        90,
+        minAngle,
+        theme.minute,
+        3
+    );
+
+    buildHandParticles(
+        clockRadius*0.90,
+        115,
+        secAngle,
+        theme.second,
+        1.6
+    );
+}
+
+/* =====================================================
+   LOOP
+   ===================================================== */
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    ctx.fillStyle =
+    "rgba(2,3,6,0.18)";
+
+    ctx.fillRect(0,0,W,H);
+
+    /* Fundo */
+
+    for(let s of stars){
+        s.update();
+        s.draw();
+    }
+
+    const now = Date.now();
+
+    let pulse = 1;
+
+    if(pulseEnabled){
+        pulse =
+        1 + Math.sin(now*0.004)*0.015;
+    }
+
+    /* Atualiza aro */
+
+    for(let i=0;i<ringParticles.length;i++){
+
+        const p = ringParticles[i];
+
+        const a =
+        (i/ringParticles.length)*
+        Math.PI*2;
+
+        p.homeX =
+        centerX +
+        Math.cos(a) *
+        clockRadius *
+        pulse;
+
+        p.homeY =
+        centerY +
+        Math.sin(a) *
+        clockRadius *
+        pulse;
+
+        p.color = theme.ring;
+
+        p.update();
+        p.draw();
+    }
+
+    /* Números */
+
+    for(let p of numberParticles){
+
+        p.color = theme.numbers;
+        p.update();
+        p.draw();
+    }
+
+    createClockParticles();
+
+    /* Glow somente nos ponteiros */
+
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = theme.glow;
+
+    for(let p of handParticles){
+
+        p.update();
+        p.draw();
+    }
+
+    ctx.shadowBlur = 0;
+}
+
+document
+.getElementById("pulseToggle")
+.addEventListener("change",(e)=>{
+    pulseEnabled = e.target.checked;
+});
+
+document
+.getElementById("themeSelect")
+.addEventListener("change",(e)=>{
+
+    const value = e.target.value;
+
+    if(value==="neon"){
+        theme = THEMES.neon;
+    }
+
+    if(value==="cyber"){
+        theme = THEMES.cyber;
+    }
+
+    if(value==="minimal"){
+        theme = THEMES.minimal;
+    }
+
+    buildClock();
+});
+
+/* =====================================================
+   START
+   ===================================================== */
+
+resizeCanvas();
+createStars();
+animate();
+
+</script>
+</body>
+</html>

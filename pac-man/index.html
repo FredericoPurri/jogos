@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pac-Man</title>
+  <style>
+    /* ===== Reset e layout base ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      color: #fff;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ===== Cabeçalho com pontuação ===== */
+    #hud {
+      display: none;
+      width: 100%;
+      max-width: 760px;
+      padding: 12px 16px;
+      justify-content: space-between;
+      align-items: center;
+      font-size: clamp(14px, 3vw, 18px);
+      letter-spacing: 1px;
+    }
+
+    #hud.visible { display: flex; }
+
+    .hud-item { display: flex; align-items: center; gap: 8px; }
+    .hud-label { color: #ffcc00; font-weight: bold; }
+    .hud-value { color: #fff; min-width: 60px; }
+
+    /* Vidas representadas por mini Pac-Man */
+    #lives-display { display: flex; gap: 6px; }
+
+    .mini-pac {
+      width: 18px;
+      height: 18px;
+      background: #ffcc00;
+      border-radius: 50%;
+      clip-path: polygon(50% 50%, 100% 20%, 100% 80%);
+    }
+
+    /* ===== Container do canvas responsivo ===== */
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 760px;
+      aspect-ratio: 19 / 22;
+      margin: 0 auto;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 19 / 22;
+      background: #000;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* ===== Overlays (menu, game over, vitória) ===== */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.82);
+      text-align: center;
+      padding: 20px;
+      z-index: 10;
+      transition: opacity 0.3s;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .overlay h1 {
+      font-size: clamp(2rem, 8vw, 3.5rem);
+      color: #ffcc00;
+      text-shadow: 0 0 20px #ff6600, 4px 4px 0 #0033aa;
+      margin-bottom: 8px;
+      letter-spacing: 4px;
+    }
+
+    .overlay h2 {
+      font-size: clamp(1.2rem, 5vw, 2rem);
+      margin-bottom: 16px;
+    }
+
+    .overlay p {
+      font-size: clamp(0.9rem, 3vw, 1.1rem);
+      color: #ccc;
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+
+    .overlay .score-final {
+      font-size: clamp(1.2rem, 4vw, 1.6rem);
+      color: #ffcc00;
+      margin: 12px 0;
+    }
+
+    .btn {
+      margin-top: 20px;
+      padding: 14px 36px;
+      font-size: clamp(1rem, 3vw, 1.2rem);
+      font-weight: bold;
+      color: #000;
+      background: #ffcc00;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      letter-spacing: 2px;
+      transition: transform 0.15s, box-shadow 0.15s;
+      text-transform: uppercase;
+    }
+
+    .btn:hover {
+      transform: scale(1.05);
+      box-shadow: 0 0 20px #ffcc00;
+    }
+
+    .btn:active { transform: scale(0.97); }
+
+    .controls-hint {
+      margin-top: 24px;
+      font-size: 0.85rem;
+      color: #888;
+    }
+
+    .controls-hint kbd {
+      display: inline-block;
+      padding: 2px 8px;
+      background: #333;
+      border-radius: 4px;
+      border: 1px solid #555;
+      margin: 0 2px;
+    }
+
+    /* Cores dos fantasmas no menu */
+    .ghost-preview {
+      display: flex;
+      gap: 12px;
+      margin: 16px 0;
+      justify-content: center;
+    }
+
+    .ghost-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 12px 12px 4px 4px;
+    }
+
+    .ghost-dot.red    { background: #ff0000; }
+    .ghost-dot.pink   { background: #ffb8ff; }
+    .ghost-dot.cyan   { background: #00ffff; }
+
+    footer {
+      margin-top: 12px;
+      font-size: 0.75rem;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HUD: pontuação, recorde e vidas -->
+  <div id="hud">
+    <div class="hud-item">
+      <span class="hud-label">PONTOS:</span>
+      <span class="hud-value" id="score">0</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">RECORDE:</span>
+      <span class="hud-value" id="high-score">0</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">VIDAS:</span>
+      <div id="lives-display"></div>
+    </div>
+  </div>
+
+  <!-- Área principal do jogo -->
+  <div id="game-wrapper">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Tela de menu inicial -->
+    <div id="menu-overlay" class="overlay">
+      <h1>PAC-MAN</h1>
+      <div class="ghost-preview">
+        <div class="ghost-dot red"></div>
+        <div class="ghost-dot pink"></div>
+        <div class="ghost-dot cyan"></div>
+      </div>
+      <p>Colete todos os pontos e fuja dos fantasmas!</p>
+      <p>Power pellets deixam os fantasmas vulneráveis.</p>
+      <button class="btn" id="btn-start">Jogar</button>
+      <p class="controls-hint">
+        <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ou
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para mover
+      </p>
+    </div>
+
+    <!-- Tela de game over -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <h2 style="color:#ff4444">GAME OVER</h2>
+      <p class="score-final" id="final-score-go">Pontuação: 0</p>
+      <p id="high-score-msg-go"></p>
+      <button class="btn" id="btn-restart-go">Jogar Novamente</button>
+    </div>
+
+    <!-- Tela de vitória -->
+    <div id="win-overlay" class="overlay hidden">
+      <h2 style="color:#44ff44">VITÓRIA!</h2>
+      <p>Você coletou todos os pontos!</p>
+      <p class="score-final" id="final-score-win">Pontuação: 0</p>
+      <p id="high-score-msg-win"></p>
+      <button class="btn" id="btn-restart-win">Jogar Novamente</button>
+    </div>
+
+    <!-- Mensagem temporária (perdeu vida, etc.) -->
+    <div id="message-overlay" class="overlay hidden" style="background:rgba(0,0,0,0.5)">
+      <h2 id="message-text" style="color:#ffcc00"></h2>
+    </div>
+  </div>
+
+  <footer>Pac-Man — versão simplificada em HTML5</footer>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ============================================================
+       CONSTANTES E CONFIGURAÇÃO
+       ============================================================ */
+    const TILE = 20;                    // Tamanho de cada tile em pixels
+    const COLS = 19;
+    const ROWS = 22;
+    const CANVAS_W = COLS * TILE;
+    const CANVAS_H = ROWS * TILE;
+
+    // Tipos de tile no mapa
+    const WALL   = 1;
+    const DOT    = 2;
+    const POWER  = 3;
+    const EMPTY  = 0;
+
+    // Pontuação
+    const SCORE_DOT   = 10;
+    const SCORE_POWER = 50;
+    const GHOST_BONUS = [200, 400, 800]; // Bônus crescente ao comer fantasmas
+
+    // Tempos (em frames, ~60fps)
+    const FRIGHTENED_DURATION = 480;    // 8 segundos vulnerável
+    const DEATH_ANIM_DURATION = 90;     // Animação de morte
+    const READY_DURATION      = 120;    // Pausa ao reiniciar após perder vida
+    const GHOST_RESPAWN_TIME  = 180;    // Tempo para fantasma comido voltar
+
+    // Velocidades (pixels por frame)
+    const PAC_SPEED      = 2;
+    const GHOST_SPEED    = 1.75;
+    const GHOST_FRIGHTEN = 1.25;
+
+    const CHASE_DISTANCE = 6;           // Tiles de distância para perseguir
+    const STORAGE_KEY    = 'pacman_highscore';
+
+    // Direções
+    const DIR = {
+      NONE:  { x: 0,  y: 0  },
+      UP:    { x: 0,  y: -1 },
+      DOWN:  { x: 0,  y: 1  },
+      LEFT:  { x: -1, y: 0  },
+      RIGHT: { x: 1,  y: 0  }
+    };
+
+    /* ============================================================
+       MAPA DO LABIRINTO
+       0=caminho vazio, 1=parede, 2=ponto, 3=power pellet
+       ============================================================ */
+    const INITIAL_MAP = [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,1],
+      [1,3,1,1,2,1,1,1,2,1,2,1,1,1,2,1,1,3,1],
+      [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+      [1,2,1,1,2,1,2,1,1,1,1,1,2,1,2,1,1,2,1],
+      [1,2,2,2,2,1,2,2,2,1,2,2,2,1,2,2,2,2,1],
+      [1,1,1,1,2,1,1,1,0,1,0,1,1,1,2,1,1,1,1],
+      [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+      [1,1,1,1,2,1,1,1,0,1,0,1,1,1,2,1,1,1,1],
+      [0,0,0,0,2,0,0,0,0,0,0,0,0,0,2,0,0,0,0],
+      [1,1,1,1,2,1,1,1,0,1,0,1,1,1,2,1,1,1,1],
+      [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+      [1,1,1,1,2,1,0,1,1,0,1,1,0,1,2,1,1,1,1],
+      [1,2,2,2,2,2,0,2,2,0,2,2,0,2,2,2,2,2,1],
+      [1,2,1,1,2,1,0,1,1,1,1,1,0,1,2,1,1,2,1],
+      [1,3,2,1,2,2,2,2,2,1,2,2,2,2,2,1,2,3,1],
+      [1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,1],
+      [1,2,2,2,2,1,2,2,2,2,2,2,2,1,2,2,2,2,1],
+      [1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1],
+      [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ];
+
+    // Posições iniciais
+    const PAC_START  = { x: 9, y: 18 };
+    const GHOST_HOME = { x: 9, y: 9  };
+
+    const GHOST_CONFIG = [
+      { color: '#ff0000', name: 'Blinky', start: { x: 9, y: 9  } },
+      { color: '#ffb8ff', name: 'Pinky',  start: { x: 8, y: 9  } },
+      { color: '#00ffff', name: 'Inky',   start: { x: 10, y: 9 } },
+    ];
+
+    /* ============================================================
+       ESTADOS DO JOGO
+       ============================================================ */
+    const STATE = {
+      MENU:     'menu',
+      READY:    'ready',
+      PLAYING:  'playing',
+      DYING:    'dying',
+      GAMEOVER: 'gameover',
+      WIN:      'win'
+    };
+
+    /* ============================================================
+       SISTEMA DE ÁUDIO (Web Audio API)
+       ============================================================ */
+    const AudioSys = {
+      ctx: null,
+
+      init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      },
+
+      // Tom simples com envelope
+      playTone(freq, duration, type = 'square', volume = 0.15) {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      },
+
+      // Som "waka" ao comer ponto
+      waka() {
+        this.init();
+        this.playTone(440, 0.06, 'square', 0.12);
+      },
+
+      // Som ao comer power pellet
+      powerPellet() {
+        this.init();
+        const t = this.ctx.currentTime;
+        [220, 330, 440, 550].forEach((f, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = f;
+          gain.gain.setValueAtTime(0.2, t + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.15);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t + i * 0.08);
+          osc.stop(t + i * 0.08 + 0.15);
+        });
+      },
+
+      // Som ao comer fantasma
+      eatGhost() {
+        this.init();
+        [600, 800, 1000, 1200].forEach((f, i) => {
+          setTimeout(() => this.playTone(f, 0.1, 'square', 0.18), i * 60);
+        });
+      },
+
+      // Som de morte
+      die() {
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(400, t);
+        osc.frequency.exponentialRampToValueAtTime(80, t + 1.2);
+        gain.gain.setValueAtTime(0.25, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(t + 1.2);
+      },
+
+      // Som de início
+      start() {
+        this.init();
+        [262, 330, 392, 523].forEach((f, i) => {
+          setTimeout(() => this.playTone(f, 0.12, 'square', 0.1), i * 100);
+        });
+      }
+    };
+
+    /* ============================================================
+       ELEMENTOS DO DOM
+       ============================================================ */
+    const canvas   = document.getElementById('game-canvas');
+    const ctx      = canvas.getContext('2d');
+    const hud      = document.getElementById('hud');
+    const scoreEl  = document.getElementById('score');
+    const highEl   = document.getElementById('high-score');
+    const livesEl  = document.getElementById('lives-display');
+
+    const menuOverlay    = document.getElementById('menu-overlay');
+    const gameoverOverlay = document.getElementById('gameover-overlay');
+    const winOverlay     = document.getElementById('win-overlay');
+    const messageOverlay = document.getElementById('message-overlay');
+    const messageText    = document.getElementById('message-text');
+
+    canvas.width  = CANVAS_W;
+    canvas.height = CANVAS_H;
+
+    /* ============================================================
+       VARIÁVEIS DE ESTADO DO JOGO
+       ============================================================ */
+    let gameState    = STATE.MENU;
+    let map          = [];
+    let totalDots    = 0;
+    let dotsLeft     = 0;
+    let score        = 0;
+    let highScore    = 0;
+    let lives        = 3;
+    let frightenedTimer = 0;
+    let ghostsEaten  = 0;
+    let readyTimer   = 0;
+    let deathTimer   = 0;
+    let mouthAngle   = 0.2;
+    let mouthDir     = 1;
+    let frameCount   = 0;
+
+    let pacman = null;
+    let ghosts = [];
+
+    /* ============================================================
+       UTILITÁRIOS DO MAPA
+       ============================================================ */
+    function cloneMap(src) {
+      return src.map(row => [...row]);
+    }
+
+    function countDots(m) {
+      let count = 0;
+      for (let r = 0; r < m.length; r++) {
+        for (let c = 0; c < m[r].length; c++) {
+          if (m[r][c] === DOT || m[r][c] === POWER) count++;
+        }
+      }
+      return count;
+    }
+
+    function isWall(col, row) {
+      if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
+      return map[row][col] === WALL;
+    }
+
+    // Verifica se uma posição pixel está num tile transponível
+    function canMove(col, row, dir) {
+      const nc = col + dir.x;
+      const nr = row + dir.y;
+      if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return false;
+      return map[nr][nc] !== WALL;
+    }
+
+    function isIntersection(col, row) {
+      let paths = 0;
+      for (const d of [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT]) {
+        if (canMove(col, row, d)) paths++;
+      }
+      return paths > 2;
+    }
+
+    function tileCenter(col, row) {
+      return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
+    }
+
+    function distTiles(a, b) {
+      return Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+    }
+
+    function opposite(dir) {
+      return { x: -dir.x, y: -dir.y };
+    }
+
+    /* ============================================================
+       ENTIDADE BASE (movimento em grid com interpolação suave)
+       ============================================================ */
+    function createEntity(col, row, speed) {
+      const center = tileCenter(col, row);
+      return {
+        col, row,
+        x: center.x,
+        y: center.y,
+        dir: { ...DIR.LEFT },
+        nextDir: { ...DIR.NONE },
+        speed,
+        moving: false
+      };
+    }
+
+    // Alinha entidade ao centro do tile atual
+    function snapToTile(entity) {
+      const center = tileCenter(entity.col, entity.row);
+      entity.x = center.x;
+      entity.y = center.y;
+    }
+
+    // Tenta aplicar a próxima direção desejada (buffer de input)
+    function trySetDirection(entity) {
+      if (entity.nextDir.x === 0 && entity.nextDir.y === 0) return;
+      if (canMove(entity.col, entity.row, entity.nextDir)) {
+        entity.dir = { ...entity.nextDir };
+      }
+    }
+
+    // Move entidade pixel a pixel; ao cruzar tile, atualiza col/row
+    function moveEntity(entity) {
+      if (entity.dir.x === 0 && entity.dir.y === 0) {
+        entity.moving = false;
+        return;
+      }
+
+      if (!canMove(entity.col, entity.row, entity.dir)) {
+        snapToTile(entity);
+        entity.moving = false;
+        return;
+      }
+
+      entity.moving = true;
+      const prevCol = entity.col;
+      const prevRow = entity.row;
+
+      entity.x += entity.dir.x * entity.speed;
+      entity.y += entity.dir.y * entity.speed;
+
+      // Atualiza tile quando a posição cruza o centro da célula
+      const center = tileCenter(entity.col, entity.row);
+      if (entity.dir.x > 0 && entity.x >= center.x + TILE / 2) entity.col++;
+      if (entity.dir.x < 0 && entity.x <= center.x - TILE / 2) entity.col--;
+      if (entity.dir.y > 0 && entity.y >= center.y + TILE / 2) entity.row++;
+      if (entity.dir.y < 0 && entity.y <= center.y - TILE / 2) entity.row--;
+
+      // Bloqueia entrada em parede e alinha ao centro do tile
+      if (isWall(entity.col, entity.row)) {
+        entity.col = prevCol;
+        entity.row = prevRow;
+        snapToTile(entity);
+        entity.moving = false;
+        return;
+      }
+
+      // No centro do tile: tenta mudar direção (buffer de input)
+      const newCenter = tileCenter(entity.col, entity.row);
+      if (Math.abs(entity.x - newCenter.x) < entity.speed &&
+          Math.abs(entity.y - newCenter.y) < entity.speed) {
+        snapToTile(entity);
+        trySetDirection(entity);
+      }
+    }
+
+    /* ============================================================
+       PAC-MAN
+       ============================================================ */
+    function createPacman() {
+      const p = createEntity(PAC_START.x, PAC_START.y, PAC_SPEED);
+      p.dir = { ...DIR.LEFT };
+      return p;
+    }
+
+    function updatePacman() {
+      trySetDirection(pacman);
+      moveEntity(pacman);
+
+      // Coleta de pontos ao passar pelo centro do tile
+      const tile = map[pacman.row][pacman.col];
+      const center = tileCenter(pacman.col, pacman.row);
+      const atCenter = Math.abs(pacman.x - center.x) < 2 && Math.abs(pacman.y - center.y) < 2;
+
+      if (atCenter) {
+        if (tile === DOT) {
+          map[pacman.row][pacman.col] = EMPTY;
+          score += SCORE_DOT;
+          dotsLeft--;
+          AudioSys.waka();
+          updateHUD();
+        } else if (tile === POWER) {
+          map[pacman.row][pacman.col] = EMPTY;
+          score += SCORE_POWER;
+          dotsLeft--;
+          frightenedTimer = FRIGHTENED_DURATION;
+          ghostsEaten = 0;
+          ghosts.forEach(g => {
+            if (g.state !== 'eaten') g.state = 'frightened';
+          });
+          AudioSys.powerPellet();
+          updateHUD();
+        }
+      }
+
+      // Animação da boca
+      if (pacman.moving) {
+        mouthAngle += 0.08 * mouthDir;
+        if (mouthAngle >= 0.45) mouthDir = -1;
+        if (mouthAngle <= 0.05) mouthDir = 1;
+      } else {
+        mouthAngle = 0.2;
+      }
+
+      // Vitória
+      if (dotsLeft <= 0) {
+        endGame(STATE.WIN);
+      }
+    }
+
+    function drawPacman() {
+      const radius = TILE / 2 - 2;
+      let startAngle = 0.2;
+      let endAngle   = Math.PI * 2 - 0.2;
+
+      // Rotação conforme direção
+      let rotation = 0;
+      if (pacman.dir.x === 1)  rotation = 0;
+      if (pacman.dir.x === -1) rotation = Math.PI;
+      if (pacman.dir.y === -1) rotation = -Math.PI / 2;
+      if (pacman.dir.y === 1)  rotation = Math.PI / 2;
+
+      if (gameState === STATE.DYING) {
+        // Animação de morte: boca abre até desaparecer
+        const progress = deathTimer / DEATH_ANIM_DURATION;
+        startAngle = 0.2 + progress * Math.PI;
+        endAngle   = Math.PI * 2 - 0.2 - progress * Math.PI;
+      } else if (pacman.moving) {
+        startAngle = mouthAngle;
+        endAngle   = Math.PI * 2 - mouthAngle;
+      }
+
+      ctx.save();
+      ctx.translate(pacman.x, pacman.y);
+      ctx.rotate(rotation);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, startAngle, endAngle);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#ffcc00';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* ============================================================
+       FANTASMAS
+       ============================================================ */
+    function createGhosts() {
+      return GHOST_CONFIG.map(cfg => {
+        const g = createEntity(cfg.start.x, cfg.start.y, GHOST_SPEED);
+        g.color      = cfg.color;
+        g.name       = cfg.name;
+        g.home       = { ...cfg.start };
+        g.state      = 'chase';   // chase | frightened | eaten
+        g.respawnTimer = 0;
+        return g;
+      });
+    }
+
+    // IA: escolhe direção no cruzamento ou quando bloqueado
+    function chooseGhostDirection(ghost) {
+      const options = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => {
+        // Evita inverter direção, exceto se não houver alternativa
+        if (d.x === -ghost.dir.x && d.y === -ghost.dir.y) return false;
+        return canMove(ghost.col, ghost.row, d);
+      });
+
+      if (options.length === 0) {
+        // Forçado a voltar
+        const rev = opposite(ghost.dir);
+        if (canMove(ghost.col, ghost.row, rev)) return rev;
+        return ghost.dir;
+      }
+
+      const center = tileCenter(ghost.col, ghost.row);
+      const atCenter = Math.abs(ghost.x - center.x) < 2 && Math.abs(ghost.y - center.y) < 2;
+      if (!atCenter && ghost.moving) return ghost.dir;
+
+      // Modo comido: volta para casa
+      if (ghost.state === 'eaten') {
+        return directionToward(ghost, GHOST_HOME.x, GHOST_HOME.y, options);
+      }
+
+      const pacDist = distTiles(ghost, pacman);
+
+      // Modo assustado: movimento aleatório
+      if (ghost.state === 'frightened') {
+        return options[Math.floor(Math.random() * options.length)];
+      }
+
+      // Persegue se próximo ou em cruzamento
+      if (pacDist <= CHASE_DISTANCE || isIntersection(ghost.col, ghost.row)) {
+        if (pacDist <= CHASE_DISTANCE) {
+          return directionToward(ghost, pacman.col, pacman.row, options);
+        }
+        // Cruzamento: 60% perseguir, 40% aleatório
+        if (Math.random() < 0.6) {
+          return directionToward(ghost, pacman.col, pacman.row, options);
+        }
+        return options[Math.floor(Math.random() * options.length)];
+      }
+
+      return ghost.dir;
+    }
+
+    // Escolhe direção que minimiza distância Manhattan até alvo
+    function directionToward(entity, targetCol, targetRow, options) {
+      let best = options[0];
+      let bestDist = Infinity;
+      for (const d of options) {
+        const nc = entity.col + d.x;
+        const nr = entity.row + d.y;
+        const dist = Math.abs(nc - targetCol) + Math.abs(nr - targetRow);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      return best;
+    }
+
+    function updateGhosts() {
+      const isFrightened = frightenedTimer > 0;
+
+      ghosts.forEach(ghost => {
+        // Fantasma comido aguardando respawn
+        if (ghost.state === 'eaten') {
+          ghost.speed = GHOST_SPEED * 2;
+          if (ghost.col === GHOST_HOME.x && ghost.row === GHOST_HOME.y) {
+            ghost.respawnTimer--;
+            if (ghost.respawnTimer <= 0) {
+              ghost.state = isFrightened ? 'frightened' : 'chase';
+              ghost.speed = GHOST_SPEED;
+            }
+          } else {
+            ghost.dir = directionToward(ghost, GHOST_HOME.x, GHOST_HOME.y,
+              [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => canMove(ghost.col, ghost.row, d)));
+            moveEntity(ghost);
+          }
+          return;
+        }
+
+        // Atualiza estado conforme timer de power pellet
+        if (!isFrightened && ghost.state === 'frightened') {
+          ghost.state = 'chase';
+        }
+
+        ghost.speed = ghost.state === 'frightened' ? GHOST_FRIGHTEN : GHOST_SPEED;
+
+        const center = tileCenter(ghost.col, ghost.row);
+        const atCenter = Math.abs(ghost.x - center.x) < ghost.speed &&
+                         Math.abs(ghost.y - center.y) < ghost.speed;
+
+        if (atCenter || !ghost.moving) {
+          ghost.dir = chooseGhostDirection(ghost);
+        }
+
+        moveEntity(ghost);
+      });
+
+      if (frightenedTimer > 0) frightenedTimer--;
+    }
+
+    function drawGhost(ghost) {
+      if (ghost.state === 'eaten' && ghost.respawnTimer > 0 &&
+          ghost.col === GHOST_HOME.x && ghost.row === GHOST_HOME.y) return;
+
+      const x = ghost.x;
+      const y = ghost.y;
+      const r = TILE / 2 - 2;
+
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Corpo do fantasma
+      let bodyColor = ghost.color;
+      if (ghost.state === 'frightened') {
+        // Pisca azul/branco quando o timer está acabando
+        if (frightenedTimer < 120 && Math.floor(frameCount / 15) % 2 === 0) {
+          bodyColor = '#fff';
+        } else {
+          bodyColor = '#2121de';
+        }
+      } else if (ghost.state === 'eaten') {
+        // Apenas olhos ao voltar para casa
+        drawGhostEyes(ghost);
+        ctx.restore();
+        return;
+      }
+
+      // Corpo arredondado com "saia" ondulada
+      ctx.beginPath();
+      ctx.arc(0, -2, r, Math.PI, 0);
+      ctx.lineTo(r, r - 2);
+      // Ondas na base
+      const waveW = (r * 2) / 3;
+      for (let i = 0; i < 3; i++) {
+        const wx = r - i * waveW;
+        ctx.lineTo(wx - waveW / 2, r - 2 + (i % 2 === 0 ? 4 : 0));
+      }
+      ctx.lineTo(-r, r - 2);
+      ctx.closePath();
+      ctx.fillStyle = bodyColor;
+      ctx.fill();
+
+      drawGhostEyes(ghost);
+      ctx.restore();
+    }
+
+    // Olhos do fantasma com pupilas na direção do movimento
+    function drawGhostEyes(ghost) {
+      const eyeOffset = 4;
+      const pupilShift = 2;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-eyeOffset, -4, 4, 0, Math.PI * 2);
+      ctx.arc(eyeOffset, -4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0000aa';
+      ctx.beginPath();
+      ctx.arc(-eyeOffset + ghost.dir.x * pupilShift, -4 + ghost.dir.y * pupilShift, 2, 0, Math.PI * 2);
+      ctx.arc(eyeOffset + ghost.dir.x * pupilShift, -4 + ghost.dir.y * pupilShift, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* ============================================================
+       COLISÕES PAC-MAN ↔ FANTASMAS
+       ============================================================ */
+    function checkCollisions() {
+      for (const ghost of ghosts) {
+        if (ghost.state === 'eaten' && ghost.respawnTimer > 0) continue;
+
+        const dx = pacman.x - ghost.x;
+        const dy = pacman.y - ghost.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < TILE * 0.7) {
+          if (ghost.state === 'frightened') {
+            // Come o fantasma
+            const bonus = GHOST_BONUS[Math.min(ghostsEaten, GHOST_BONUS.length - 1)];
+            score += bonus;
+            ghostsEaten++;
+            ghost.state = 'eaten';
+            ghost.respawnTimer = GHOST_RESPAWN_TIME;
+            snapToTile(ghost);
+            AudioSys.eatGhost();
+            updateHUD();
+          } else if (ghost.state !== 'eaten') {
+            // Perde vida
+            loseLife();
+            return;
+          }
+        }
+      }
+    }
+
+    function loseLife() {
+      lives--;
+      updateHUD();
+      AudioSys.die();
+      gameState = STATE.DYING;
+      deathTimer = DEATH_ANIM_DURATION;
+      pacman.dir = { ...DIR.NONE };
+      pacman.nextDir = { ...DIR.NONE };
+    }
+
+    /* ============================================================
+       RENDERIZAÇÃO DO MAPA
+       ============================================================ */
+    function drawMap() {
+      if (!map.length) return;
+      for (let row = 0; row < ROWS; row++) {
+        if (!map[row]) continue;
+        for (let col = 0; col < COLS; col++) {
+          const tile = map[row][col];
+          const x = col * TILE;
+          const y = row * TILE;
+
+          if (tile === WALL) {
+            ctx.fillStyle = '#2121de';
+            ctx.fillRect(x, y, TILE, TILE);
+            // Borda interna para efeito 3D
+            ctx.strokeStyle = '#4a4ae0';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
+          } else if (tile === DOT) {
+            ctx.fillStyle = '#ffb897';
+            ctx.beginPath();
+            ctx.arc(x + TILE / 2, y + TILE / 2, 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (tile === POWER) {
+            // Power pellet pulsante
+            const pulse = 4 + Math.sin(frameCount * 0.1) * 2;
+            ctx.fillStyle = '#ffb897';
+            ctx.beginPath();
+            ctx.arc(x + TILE / 2, y + TILE / 2, pulse, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    /* ============================================================
+       HUD E OVERLAYS
+       ============================================================ */
+    function loadHighScore() {
+      highScore = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+      highEl.textContent = highScore;
+    }
+
+    function saveHighScore() {
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem(STORAGE_KEY, String(highScore));
+        highEl.textContent = highScore;
+        return true;
+      }
+      return false;
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = score;
+      livesEl.innerHTML = '';
+      for (let i = 0; i < lives; i++) {
+        const div = document.createElement('div');
+        div.className = 'mini-pac';
+        livesEl.appendChild(div);
+      }
+    }
+
+    function showOverlay(overlay) {
+      [menuOverlay, gameoverOverlay, winOverlay, messageOverlay].forEach(o => o.classList.add('hidden'));
+      overlay.classList.remove('hidden');
+    }
+
+    function hideAllOverlays() {
+      [menuOverlay, gameoverOverlay, winOverlay, messageOverlay].forEach(o => o.classList.add('hidden'));
+    }
+
+    function showMessage(text, duration) {
+      messageText.textContent = text;
+      messageOverlay.classList.remove('hidden');
+      setTimeout(() => messageOverlay.classList.add('hidden'), duration);
+    }
+
+    /* ============================================================
+       CICLO DE VIDA DO JOGO
+       ============================================================ */
+    function initGame() {
+      map       = cloneMap(INITIAL_MAP);
+      totalDots = countDots(map);
+      dotsLeft  = totalDots;
+      score     = 0;
+      lives     = 3;
+      frightenedTimer = 0;
+      ghostsEaten = 0;
+      frameCount = 0;
+
+      pacman = createPacman();
+      ghosts = createGhosts();
+
+      updateHUD();
+      hud.classList.add('visible');
+      hideAllOverlays();
+    }
+
+    function resetPositions() {
+      pacman = createPacman();
+      ghosts = createGhosts();
+      frightenedTimer = 0;
+      ghostsEaten = 0;
+    }
+
+    function startGame() {
+      AudioSys.init();
+      AudioSys.start();
+      initGame();
+      gameState = STATE.READY;
+      readyTimer = READY_DURATION;
+      showMessage('PREPARAR...', READY_DURATION * 16);
+      setTimeout(() => {
+        if (gameState === STATE.READY) {
+          gameState = STATE.PLAYING;
+          showMessage('JÁ!', 800);
+        }
+      }, READY_DURATION * 16);
+    }
+
+    function endGame(state) {
+      gameState = state;
+      const isNewRecord = saveHighScore();
+
+      if (state === STATE.GAMEOVER) {
+        document.getElementById('final-score-go').textContent = `Pontuação: ${score}`;
+        document.getElementById('high-score-msg-go').textContent =
+          isNewRecord ? '🏆 Novo recorde!' : `Recorde: ${highScore}`;
+        showOverlay(gameoverOverlay);
+      } else if (state === STATE.WIN) {
+        document.getElementById('final-score-win').textContent = `Pontuação: ${score}`;
+        document.getElementById('high-score-msg-win').textContent =
+          isNewRecord ? '🏆 Novo recorde!' : `Recorde: ${highScore}`;
+        showOverlay(winOverlay);
+      }
+    }
+
+    /* ============================================================
+       LOOP PRINCIPAL
+       ============================================================ */
+    function update() {
+      frameCount++;
+
+      switch (gameState) {
+        case STATE.READY:
+          readyTimer--;
+          if (readyTimer <= 0) gameState = STATE.PLAYING;
+          break;
+
+        case STATE.PLAYING:
+          updatePacman();
+          updateGhosts();
+          checkCollisions();
+          break;
+
+        case STATE.DYING:
+          deathTimer--;
+          // Animação de morte do Pac-Man
+          if (deathTimer <= 0) {
+            if (lives <= 0) {
+              endGame(STATE.GAMEOVER);
+            } else {
+              resetPositions();
+              gameState = STATE.READY;
+              readyTimer = READY_DURATION;
+              showMessage('PREPARAR...', READY_DURATION * 16);
+              setTimeout(() => {
+                if (gameState === STATE.READY) {
+                  gameState = STATE.PLAYING;
+                  showMessage('JÁ!', 800);
+                }
+              }, READY_DURATION * 16);
+            }
+          }
+          break;
+      }
+    }
+
+    function render() {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      drawMap();
+
+      if (pacman) drawPacman();
+
+      ghosts.forEach(ghost => drawGhost(ghost));
+
+      // Indicador de modo assustado
+      if (frightenedTimer > 0 && gameState === STATE.PLAYING) {
+        ctx.fillStyle = 'rgba(33, 33, 222, 0.3)';
+        ctx.fillRect(0, 0, CANVAS_W, 4);
+      }
+    }
+
+    function gameLoop() {
+      update();
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    /* ============================================================
+       CONTROLES DE INPUT
+       ============================================================ */
+    const keyMap = {
+      ArrowUp:    DIR.UP,
+      ArrowDown:  DIR.DOWN,
+      ArrowLeft:  DIR.LEFT,
+      ArrowRight: DIR.RIGHT,
+      w: DIR.UP,    W: DIR.UP,
+      s: DIR.DOWN,  S: DIR.DOWN,
+      a: DIR.LEFT,  A: DIR.LEFT,
+      d: DIR.RIGHT, D: DIR.RIGHT,
+    };
+
+    document.addEventListener('keydown', (e) => {
+      const dir = keyMap[e.key];
+      if (dir) {
+        e.preventDefault();
+        if (pacman && (gameState === STATE.PLAYING || gameState === STATE.READY)) {
+          pacman.nextDir = { ...dir };
+          // Se parado, tenta mover imediatamente
+          if (!pacman.moving) trySetDirection(pacman);
+        }
+      }
+    });
+
+    // Botões da interface
+    document.getElementById('btn-start').addEventListener('click', startGame);
+    document.getElementById('btn-restart-go').addEventListener('click', startGame);
+    document.getElementById('btn-restart-win').addEventListener('click', startGame);
+
+    // Toque em mobile: swipe para direção
+    let touchStartX = 0, touchStartY = 0;
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      AudioSys.init();
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      if (!pacman) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        pacman.nextDir = dx > 0 ? { ...DIR.RIGHT } : { ...DIR.LEFT };
+      } else {
+        pacman.nextDir = dy > 0 ? { ...DIR.DOWN } : { ...DIR.UP };
+      }
+    }, { passive: false });
+
+    /* ============================================================
+       INICIALIZAÇÃO
+       ============================================================ */
+    loadHighScore();
+    map = cloneMap(INITIAL_MAP);
+    gameLoop();
+
+  })();
+  </script>
+</body>
+</html>

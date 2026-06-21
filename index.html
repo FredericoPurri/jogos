@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎮 Arcade Hub — Coleção de Jogos</title>
+  <style>
+    /* ===== Reset & Variables ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0e17;
+      --bg-card: #111827;
+      --bg-card-hover: #1a2332;
+      --border: rgba(255,255,255,0.06);
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-glow: rgba(99,102,241,0.35);
+      --green: #22c55e;
+      --yellow: #eab308;
+      --orange: #f97316;
+      --red: #ef4444;
+      --radius: 16px;
+      --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    /* ===== Animated background ===== */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(99,102,241,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99,102,241,0.03) 1px, transparent 1px);
+      background-size: 60px 60px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .bg-glow {
+      position: fixed;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.15;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .bg-glow-1 { top: -200px; left: -100px; background: #6366f1; }
+    .bg-glow-2 { bottom: -200px; right: -100px; background: #ec4899; }
+
+    /* ===== Layout ===== */
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+
+    /* ===== Header ===== */
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+      animation: fadeDown 0.6s ease;
+    }
+
+    @keyframes fadeDown {
+      from { opacity: 0; transform: translateY(-20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .logo {
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 1.05rem;
+      margin-top: 0.5rem;
+    }
+
+    .stats-bar {
+      display: flex;
+      justify-content: center;
+      gap: 2rem;
+      margin-top: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .stat {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 0.5rem 1.2rem;
+      border-radius: 999px;
+      font-size: 0.9rem;
+    }
+
+    .stat-num {
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    /* ===== Toolbar: search + filters ===== */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 2rem;
+      align-items: center;
+      animation: fadeDown 0.6s ease 0.1s both;
+    }
+
+    .search-box {
+      flex: 1;
+      min-width: 220px;
+      position: relative;
+    }
+
+    .search-box input {
+      width: 100%;
+      padding: 0.75rem 1rem 0.75rem 2.8rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .search-box input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .search-box input::placeholder { color: var(--text-muted); }
+
+    .search-icon {
+      position: absolute;
+      left: 1rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .filters {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      padding: 0.6rem 1.1rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all var(--transition);
+      white-space: nowrap;
+    }
+
+    .filter-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .filter-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    /* ===== Game grid ===== */
+    .games-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .game-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+      animation: cardIn 0.5s ease both;
+      display: flex;
+      flex-direction: column;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(24px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .game-card:hover {
+      transform: translateY(-6px);
+      border-color: rgba(99,102,241,0.3);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.4), 0 0 30px var(--accent-glow);
+    }
+
+    .game-card.hidden { display: none; }
+
+    .card-header {
+      padding: 1.5rem 1.5rem 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .card-icon {
+      font-size: 2.8rem;
+      line-height: 1;
+      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+      transition: transform var(--transition);
+    }
+
+    .game-card:hover .card-icon {
+      transform: scale(1.15) rotate(-5deg);
+    }
+
+    .difficulty-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .diff-muito-facil { background: rgba(34,197,94,0.15); color: var(--green); }
+    .diff-facil       { background: rgba(234,179,8,0.15);  color: var(--yellow); }
+    .diff-medio       { background: rgba(249,115,22,0.15); color: var(--orange); }
+    .diff-avancado    { background: rgba(239,68,68,0.15);  color: var(--red); }
+
+    .card-body {
+      padding: 1rem 1.5rem;
+      flex: 1;
+    }
+
+    .card-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 0.4rem;
+    }
+
+    .card-desc {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    .card-time {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      margin-top: 0.6rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+
+    .card-footer {
+      padding: 0 1.5rem 1.5rem;
+    }
+
+    .play-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      width: 100%;
+      padding: 0.75rem;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all var(--transition);
+      text-decoration: none;
+    }
+
+    .play-btn:hover {
+      transform: scale(1.03);
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+
+    .play-btn:active { transform: scale(0.98); }
+
+    /* ===== Featured hero — LensForge ===== */
+    .featured-section {
+      margin-bottom: 3rem;
+      animation: fadeDown 0.7s ease 0.05s both;
+    }
+
+    .featured-hero {
+      position: relative;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 2px solid rgba(34,211,238,0.3);
+      background: linear-gradient(135deg, #06080f 0%, #0a1628 35%, #0f1729 70%, #12082a 100%);
+      transition: transform var(--transition), box-shadow var(--transition);
+    }
+
+    .featured-hero:hover {
+      transform: translateY(-6px);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55), 0 0 60px rgba(34,211,238,0.12);
+    }
+
+    .featured-hero.hidden { display: none; }
+
+    .featured-hero-bg {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 15% 50%, rgba(34,211,238,0.12) 0%, transparent 55%),
+        radial-gradient(ellipse at 85% 30%, rgba(167,139,250,0.1) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 100%, rgba(59,130,246,0.08) 0%, transparent 40%);
+      pointer-events: none;
+    }
+
+    .featured-hero-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr;
+      min-height: 280px;
+      position: relative;
+    }
+
+    .featured-visual {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+      position: relative;
+    }
+
+    .featured-icon-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .featured-icon-ring {
+      position: absolute;
+      width: 140px;
+      height: 140px;
+      border: 2px solid rgba(34,211,238,0.2);
+      border-radius: 50%;
+      animation: ringSpin 12s linear infinite;
+    }
+
+    .featured-icon-ring::before {
+      content: '';
+      position: absolute;
+      top: -4px;
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      background: var(--cyan, #22d3ee);
+      border-radius: 50%;
+      box-shadow: 0 0 12px #22d3ee;
+      transform: translateX(-50%);
+    }
+
+    @keyframes ringSpin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    .featured-icon {
+      font-size: clamp(5rem, 12vw, 7.5rem);
+      filter: drop-shadow(0 8px 32px rgba(34,211,238,0.4));
+      animation: featuredPulse 3s ease-in-out infinite;
+      z-index: 1;
+    }
+
+    @keyframes featuredPulse {
+      0%, 100% { transform: scale(1); }
+      50%      { transform: scale(1.08); }
+    }
+
+    .featured-badges {
+      position: absolute;
+      top: 1.25rem;
+      left: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      z-index: 2;
+    }
+
+    .featured-badge {
+      background: linear-gradient(135deg, #22d3ee, #3b82f6);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 0.35rem 0.9rem;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      box-shadow: 0 4px 16px rgba(34,211,238,0.35);
+      width: fit-content;
+    }
+
+    .featured-badge.gold {
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      box-shadow: 0 4px 16px rgba(239,68,68,0.35);
+      animation: badgeGlow 2s ease-in-out infinite;
+    }
+
+    @keyframes badgeGlow {
+      0%, 100% { box-shadow: 0 4px 16px rgba(239,68,68,0.35); }
+      50%      { box-shadow: 0 4px 28px rgba(251,191,36,0.55); }
+    }
+
+    .featured-content {
+      padding: 2.5rem 2.5rem 2.5rem 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .featured-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #22d3ee;
+      margin-bottom: 0.5rem;
+    }
+
+    .featured-title {
+      font-size: clamp(1.8rem, 5vw, 2.8rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, #22d3ee, #3b82f6, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.35rem;
+      line-height: 1.15;
+    }
+
+    .featured-subtitle {
+      font-size: 1rem;
+      color: #94a3b8;
+      margin-bottom: 1rem;
+      font-weight: 500;
+    }
+
+    .featured-desc {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      line-height: 1.65;
+      margin-bottom: 1.25rem;
+      max-width: 520px;
+    }
+
+    .featured-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .featured-tag {
+      font-size: 0.72rem;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .featured-tag.cyan { color: #22d3ee; border-color: rgba(34,211,238,0.25); }
+    .featured-tag.purple { color: #a78bfa; border-color: rgba(167,139,250,0.25); }
+
+    .featured-actions {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .featured-play {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 1rem 2.4rem;
+      border: none;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #22d3ee, #3b82f6);
+      color: #fff;
+      font-size: 1.15rem;
+      font-weight: 800;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all var(--transition);
+      box-shadow: 0 6px 24px rgba(34,211,238,0.35);
+    }
+
+    .featured-play:hover {
+      transform: scale(1.05);
+      box-shadow: 0 8px 36px rgba(34,211,238,0.5);
+    }
+
+    .featured-play-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* Potato Arena hero variant */
+    .featured-hero.potato {
+      border-color: rgba(249,115,22,0.35);
+    }
+    .featured-hero.potato:hover {
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55), 0 0 60px rgba(249,115,22,0.15);
+    }
+    .featured-hero.potato .featured-hero-bg {
+      background:
+        radial-gradient(ellipse at 15% 50%, rgba(249,115,22,0.12) 0%, transparent 55%),
+        radial-gradient(ellipse at 85% 30%, rgba(239,68,68,0.1) 0%, transparent 50%);
+    }
+    .featured-hero.potato .featured-title {
+      background: linear-gradient(135deg, #f97316, #ef4444, #fbbf24);
+      -webkit-background-clip: text; background-clip: text;
+    }
+    .featured-hero.potato .featured-eyebrow { color: #f97316; }
+    .featured-hero.potato .featured-play {
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      box-shadow: 0 6px 24px rgba(249,115,22,0.35);
+    }
+    .featured-hero.potato .featured-icon-ring { border-color: rgba(249,115,22,0.25); }
+    .featured-hero.potato .featured-badge.cyan {
+      background: linear-gradient(135deg, #f97316, #ef4444);
+      box-shadow: 0 4px 16px rgba(249,115,22,0.35);
+    }
+    .featured-tag.orange { color: #f97316; border-color: rgba(249,115,22,0.25); }
+    .featured-tag.purple { color: #a78bfa; border-color: rgba(167,139,250,0.25); }
+
+    /* Abyssal Defense hero variant */
+    .featured-hero.abyssal { border-color: rgba(139,92,246,0.4); }
+    .featured-hero.abyssal:hover {
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55), 0 0 60px rgba(139,92,246,0.2);
+    }
+    .featured-hero.abyssal .featured-hero-bg {
+      background:
+        radial-gradient(ellipse at 15% 50%, rgba(139,92,246,0.15) 0%, transparent 55%),
+        radial-gradient(ellipse at 85% 30%, rgba(34,211,238,0.1) 0%, transparent 50%);
+    }
+    .featured-hero.abyssal .featured-title {
+      background: linear-gradient(135deg, #8b5cf6, #22d3ee, #a78bfa);
+      -webkit-background-clip: text; background-clip: text;
+    }
+    .featured-hero.abyssal .featured-eyebrow { color: #a78bfa; }
+    .featured-hero.abyssal .featured-play {
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      box-shadow: 0 6px 24px rgba(139,92,246,0.4);
+    }
+    .featured-hero.abyssal .featured-icon-ring { border-color: rgba(139,92,246,0.3); }
+    .featured-hero.abyssal .featured-badge.cyan {
+      background: linear-gradient(135deg, #8b5cf6, #6366f1);
+      box-shadow: 0 4px 16px rgba(139,92,246,0.35);
+    }
+
+    .featured-dual {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 3rem;
+    }
+
+    .featured-section-label {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+    .featured-section-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, var(--border), transparent);
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 1.25rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .section-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, var(--border), transparent);
+    }
+
+    .diff-idle { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .diff-survivor { background: rgba(249,115,22,0.15); color: #f97316; }
+    .diff-tower-defense { background: rgba(139,92,246,0.15); color: #a78bfa; }
+    .diff-grok-ai { background: rgba(16,185,129,0.15); color: #10b981; }
+
+    /* Grok Agent Games hero variant */
+    .featured-hero.grok { border-color: rgba(16,185,129,0.4); }
+    .featured-hero.grok:hover {
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55), 0 0 60px rgba(16,185,129,0.2);
+    }
+    .featured-hero.grok .featured-hero-bg {
+      background:
+        radial-gradient(ellipse at 15% 50%, rgba(16,185,129,0.14) 0%, transparent 55%),
+        radial-gradient(ellipse at 85% 30%, rgba(34,211,238,0.12) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 100%, rgba(167,139,250,0.08) 0%, transparent 40%);
+    }
+    .featured-hero.grok .featured-title {
+      background: linear-gradient(135deg, #10b981, #22d3ee, #a78bfa);
+      -webkit-background-clip: text; background-clip: text;
+    }
+    .featured-hero.grok .featured-eyebrow { color: #10b981; }
+    .featured-hero.grok .featured-play {
+      background: linear-gradient(135deg, #10b981, #0891b2);
+      box-shadow: 0 6px 24px rgba(16,185,129,0.4);
+    }
+    .featured-hero.grok .featured-icon-ring { border-color: rgba(16,185,129,0.3); }
+    .featured-hero.grok .featured-badge.cyan {
+      background: linear-gradient(135deg, #10b981, #22d3ee);
+      box-shadow: 0 4px 16px rgba(16,185,129,0.35);
+    }
+    .featured-tag.green { color: #10b981; border-color: rgba(16,185,129,0.25); }
+
+    /* ===== Empty state ===== */
+    .empty-state {
+      text-align: center;
+      padding: 4rem 2rem;
+      color: var(--text-muted);
+      display: none;
+    }
+
+    .empty-state.visible { display: block; }
+
+    .empty-state .emoji { font-size: 3rem; margin-bottom: 1rem; }
+
+    /* ===== Footer ===== */
+    footer {
+      text-align: center;
+      margin-top: 3rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 768px) {
+      .featured-hero-grid { grid-template-columns: 1fr; min-height: auto; }
+      .featured-visual { padding: 2.5rem 1.5rem 1rem; }
+      .featured-content { padding: 1rem 1.5rem 2rem; }
+      .featured-icon { font-size: 4.5rem; }
+      .featured-badges { flex-direction: row; flex-wrap: wrap; }
+    }
+
+    @media (max-width: 600px) {
+      .container { padding: 1.5rem 1rem 3rem; }
+      .toolbar { flex-direction: column; }
+      .search-box { width: 100%; }
+      .filters { width: 100%; justify-content: center; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg-grid"></div>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <div class="container">
+    <header>
+      <h1 class="logo">🎮 Arcade Hub</h1>
+      <p class="subtitle">22 jogos em HTML5 — catálogo completo com IA Grok, arcade, puzzle e cartas</p>
+      <div class="stats-bar">
+        <div class="stat"><span class="stat-num" id="totalGames">22</span> jogos</div>
+        <div class="stat"><span class="stat-num" id="visibleCount">22</span> visíveis</div>
+        <div class="stat">💾 Recordes salvos localmente</div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" placeholder="Buscar jogo..." autocomplete="off">
+      </div>
+      <div class="filters" id="filters">
+        <button class="filter-btn active" data-filter="all">Todos</button>
+        <button class="filter-btn" data-filter="muito-facil">⭐ Muito fácil</button>
+        <button class="filter-btn" data-filter="facil">⭐⭐ Fácil</button>
+        <button class="filter-btn" data-filter="medio">⭐⭐⭐ Médio</button>
+        <button class="filter-btn" data-filter="avancado">⭐⭐⭐ Avançado</button>
+        <button class="filter-btn" data-filter="idle">🏰 Idle</button>
+        <button class="filter-btn" data-filter="survivor">🥔 Survivor</button>
+        <button class="filter-btn" data-filter="tower-defense">🌑 Tower Defense</button>
+        <button class="filter-btn" data-filter="grok-ai">🤖 IA Grok</button>
+      </div>
+    </div>
+
+    <!-- Destaque único premium (demais jogos premium ficam só no catálogo) -->
+    <div class="featured-dual" id="featuredDual">
+      <div class="featured-section-label">⭐ Destaque da Semana</div>
+
+      <section class="featured-section" id="featuredSection3" data-featured="tower-defense">
+        <article class="featured-hero abyssal" id="featuredCard3">
+          <div class="featured-hero-bg"></div>
+          <div class="featured-hero-grid">
+            <div class="featured-visual">
+              <div class="featured-badges">
+                <span class="featured-badge gold">👑 Premium</span>
+                <span class="featured-badge cyan">🌑 Tower Defense</span>
+              </div>
+              <div class="featured-icon-wrap">
+                <div class="featured-icon-ring"></div>
+                <span class="featured-icon">🌑</span>
+              </div>
+            </div>
+            <div class="featured-content">
+              <div class="featured-eyebrow">Tower Defense Épico · v1.2</div>
+              <h2 class="featured-title">Abyssal Defense</h2>
+              <p class="featured-subtitle">Endless 2.0 — Arena Fixa + Escalada Infinita</p>
+              <p class="featured-desc">
+                Escolha seu mapa e sobreviva! Dificuldade exponencial, bosses intercalados, marcos de recompensa,
+                novos inimigos Espelho e Parasita, build persistente e recordes por arena!
+              </p>
+              <div class="featured-tags">
+                <span class="featured-tag purple">🌑 Dark Fantasy</span>
+                <span class="featured-tag">🔮 8 Torres</span>
+                <span class="featured-tag cyan">👹 Bosses</span>
+                <span class="featured-tag">⚔️ Campanha ×12</span>
+                <span class="featured-tag">♾️ Endless</span>
+              </div>
+              <div class="featured-actions">
+                <a class="featured-play" href="abyssal-defense/index.html" target="_blank" rel="noopener">▶ Jogar Abyssal Defense</a>
+                <span class="featured-play-sub">LensForge, Potato Arena e mais no catálogo abaixo ↓</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+    </div>
+
+    <!-- Grok Agent Games — um destaque; demais jogos Grok no catálogo -->
+    <div class="featured-dual" id="grokFeaturedDual">
+      <div class="featured-section-label">🤖 Jogos com IA Grok</div>
+
+      <section class="featured-section" id="grokFeaturedSection" data-featured="grok-ai">
+        <article class="featured-hero grok" id="grokFeaturedCard">
+          <div class="featured-hero-bg"></div>
+          <div class="featured-hero-grid">
+            <div class="featured-visual">
+              <div class="featured-badges">
+                <span class="featured-badge gold">🧠 Agente Pensante</span>
+                <span class="featured-badge cyan">🤖 IA Grok</span>
+              </div>
+              <div class="featured-icon-wrap">
+                <div class="featured-icon-ring"></div>
+                <span class="featured-icon">🤖</span>
+              </div>
+            </div>
+            <div class="featured-content">
+              <div class="featured-eyebrow">Linha Grok · Connect 4 & Reversi</div>
+              <h2 class="featured-title">Agente Grok Pensante</h2>
+              <p class="featured-subtitle">IA que mostra o raciocínio — não só joga, explica cada decisão</p>
+              <p class="featured-desc">
+                Comece pelo Connect 4: painel em tempo real com análise de ameaças, estratégia e minimax.
+                Também disponível: Reversi/Othello com o mesmo agente pensante. Use o filtro
+                <strong>🤖 IA Grok</strong> para ver todos.
+              </p>
+              <div class="featured-tags">
+                <span class="featured-tag green">🧠 Raciocínio Visível</span>
+                <span class="featured-tag cyan">🔴 Connect 4</span>
+                <span class="featured-tag">⚫ Reversi</span>
+                <span class="featured-tag purple">📊 Minimax</span>
+              </div>
+              <div class="featured-actions">
+                <a class="featured-play" href="connect4-agente/index.html" target="_blank" rel="noopener">▶ Connect 4 Grok</a>
+                <a class="featured-play" href="reversi-agente/index.html" target="_blank" rel="noopener" style="background:linear-gradient(135deg,#1e293b,#334155);box-shadow:0 4px 16px rgba(0,0,0,0.3);font-size:0.95rem;padding:0.75rem 1.5rem;">⚫ Reversi Grok</a>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+    </div>
+
+    <div class="section-label" id="catalogLabel">🕹️ Todos os Jogos</div>
+    <div class="games-grid" id="gamesGrid"></div>
+
+    <div class="empty-state" id="emptyState">
+      <div class="emoji">🕹️</div>
+      <p>Nenhum jogo encontrado. Tente outro termo ou filtro.</p>
+    </div>
+
+    <footer>
+      <p>Arcade Hub &copy; 2026 — HTML5 + CSS3 + JavaScript vanilla</p>
+    </footer>
+  </div>
+
+  <script>
+    /* ===== Grok Agent Games (seção dedicada) ===== */
+    const GROK_FEATURED_LIST = [
+      {
+        el: 'grokFeaturedSection',
+        title: 'Agente Grok Pensante',
+        difficulty: 'grok-ai',
+        keywords: 'connect 4 reversi othello grok agente ia pensante minimax raciocínio inteligência artificial'
+      }
+    ];
+
+    /* ===== Destaques hero (apenas 2 banners — resto no catálogo) ===== */
+    const FEATURED_LIST = [
+      {
+        el: 'featuredSection3',
+        title: 'Abyssal Defense',
+        difficulty: 'tower-defense',
+        keywords: 'abyssal defense tower defense v1.1 tutorial sinergias boss multi-fase dark fantasy neon'
+      }
+    ];
+
+    /* ===== Catálogo de jogos ===== */
+    const GAMES = [
+      {
+        id: 18,
+        title: 'Reversi — Agente Grok',
+        folder: 'reversi-agente',
+        icon: '⚫',
+        difficulty: 'grok-ai',
+        difficultyLabel: '🤖 IA Grok',
+        description: 'Othello 8×8 com Agente Grok! Cantos, mobilidade, flanqueamento — raciocínio visível.',
+        time: '15–35 min'
+      },
+      {
+        id: 17,
+        title: 'Connect 4 — Agente Grok',
+        folder: 'connect4-agente',
+        icon: '🔴',
+        difficulty: 'grok-ai',
+        difficultyLabel: '🤖 IA Grok',
+        description: '4 em Linha com Agente Grok pensante! Veja o raciocínio: ameaças, estratégia e melhor jogada.',
+        time: '15–30 min'
+      },
+      {
+        id: 19,
+        title: 'Wordle PT',
+        folder: 'wordle',
+        icon: '🟩',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐ Médio',
+        description: 'Adivinhe a palavra de 5 letras em 6 tentativas. Modo diário, teclado PT e estatísticas.',
+        time: '5–15 min'
+      },
+      {
+        id: 20,
+        title: 'Space Invaders',
+        folder: 'space-invaders',
+        icon: '👾',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐ Médio',
+        description: 'Clássico shooter espacial! Destrua invasores, proteja escudos e bata seu recorde.',
+        time: '15–40 min'
+      },
+      {
+        id: 21,
+        title: 'Paciência (Klondike)',
+        folder: 'solitaire',
+        icon: '♠️',
+        difficulty: 'facil',
+        difficultyLabel: '⭐⭐ Fácil',
+        description: 'Solitário clássico com arrastar cartas, dica, desfazer e cronômetro.',
+        time: '10–30 min'
+      },
+      {
+        id: 1,
+        title: 'Pedra, Papel e Tesoura',
+        folder: 'pedra-papel-tesoura',
+        icon: '✊',
+        difficulty: 'muito-facil',
+        difficultyLabel: '⭐ Muito fácil',
+        description: 'Clássico contra o computador. Escolha sua jogada e vença o PC!',
+        time: '10–15 min'
+      },
+      {
+        id: 2,
+        title: 'Jogo da Velha',
+        folder: 'jogo-da-velha',
+        icon: '❌',
+        difficulty: 'muito-facil',
+        difficultyLabel: '⭐ Muito fácil',
+        description: 'Tabuleiro 3×3 com modo 1 jogador (vs IA) ou 2 jogadores local.',
+        time: '20–30 min'
+      },
+      {
+        id: 3,
+        title: 'Adivinhe o Número',
+        folder: 'adivinhe-o-numero',
+        icon: '🔢',
+        difficulty: 'muito-facil',
+        difficultyLabel: '⭐ Muito fácil',
+        description: 'O PC pensa num número e você tenta acertar com dicas maior/menor.',
+        time: '10 min'
+      },
+      {
+        id: 4,
+        title: 'Snake (Cobrinha)',
+        folder: 'snake',
+        icon: '🐍',
+        difficulty: 'facil',
+        difficultyLabel: '⭐⭐ Fácil',
+        description: 'Clássico da Nokia. Coma frutas, cresça e não bata nas paredes!',
+        time: '30–45 min'
+      },
+      {
+        id: 5,
+        title: 'Pong',
+        folder: 'pong',
+        icon: '🏓',
+        difficulty: 'facil',
+        difficultyLabel: '⭐⭐ Fácil',
+        description: 'Tênis de mesa retrô. 1 jogador vs IA ou 2 jogadores local.',
+        time: '25–40 min'
+      },
+      {
+        id: 6,
+        title: 'Whack-a-Mole',
+        folder: 'whack-a-mole',
+        icon: '🔨',
+        difficulty: 'facil',
+        difficultyLabel: '⭐⭐ Fácil',
+        description: 'Bata nas toupeiras que aparecem! 30 segundos de pura diversão.',
+        time: '25–35 min'
+      },
+      {
+        id: 7,
+        title: 'Memory Match',
+        folder: 'memory-match',
+        icon: '🃏',
+        difficulty: 'facil',
+        difficultyLabel: '⭐⭐ Fácil',
+        description: 'Vire cartas e encontre os pares. Teste sua memória visual!',
+        time: '40–50 min'
+      },
+      {
+        id: 8,
+        title: 'Flappy Bird',
+        folder: 'flappy-bird',
+        icon: '🐦',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐ Médio',
+        description: 'Pássaro voando entre canos. Quão longe você consegue ir?',
+        time: '45–70 min'
+      },
+      {
+        id: 9,
+        title: '2048',
+        folder: '2048',
+        icon: '🔲',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐ Médio',
+        description: 'Junte números iguais até alcançar o tile 2048. Viciante!',
+        time: '50–80 min'
+      },
+      {
+        id: 10,
+        title: 'Breakout',
+        folder: 'breakout',
+        icon: '🧱',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐ Médio',
+        description: 'Quebre todos os blocos com bola e raquete. 3 níveis!',
+        time: '50–70 min'
+      },
+      {
+        id: 11,
+        title: 'Campo Minado',
+        folder: 'minesweeper',
+        icon: '💣',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐⭐ Médio',
+        description: 'Clássico do Windows. Revele células sem clicar nas minas.',
+        time: '60–90 min'
+      },
+      {
+        id: 12,
+        title: 'Plataforma',
+        folder: 'simple-platformer',
+        icon: '🏃',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐⭐ Médio',
+        description: 'Pule plataformas, colete moedas e alcance a bandeira!',
+        time: '70–120 min'
+      },
+      {
+        id: 13,
+        title: 'Tetris',
+        folder: 'tetris',
+        icon: '🧩',
+        difficulty: 'medio',
+        difficultyLabel: '⭐⭐⭐ Médio',
+        description: 'Encaixe as peças, limpe linhas e alcance pontuações épicas.',
+        time: '80–120 min'
+      },
+      {
+        id: 14,
+        title: 'Pac-Man',
+        folder: 'pac-man',
+        icon: '👾',
+        difficulty: 'avancado',
+        difficultyLabel: '⭐⭐⭐ Avançado',
+        description: 'Versão simplificada do clássico. Coma pontos, fuja dos fantasmas!',
+        time: '90–150 min'
+      },
+      {
+        id: 15,
+        title: 'Potato Arena',
+        folder: 'potato-arena',
+        icon: '🥔',
+        difficulty: 'survivor',
+        difficultyLabel: '🥔 Survivor',
+        description: 'Brotato v3.1! IA inteligente, mapa balanceado, baús estratégicos e 10 tipos de inimigo.',
+        time: '20–60 min'
+      },
+      {
+        id: 16,
+        title: 'Abyssal Defense',
+        folder: 'abyssal-defense',
+        icon: '🌑',
+        difficulty: 'tower-defense',
+        difficultyLabel: '🌑 Tower Defense',
+        description: 'TD v1.2! Endless 2.0 arena fixa, escalada exponencial, Espelho/Parasita, campanha 12 fases.',
+        time: '30–90 min'
+      },
+      {
+        id: 22,
+        title: 'LensForge',
+        folder: 'idle-empire',
+        icon: '🔬',
+        difficulty: 'idle',
+        difficultyLabel: '🏰 Idle',
+        description: 'Idle premium de lentes ópticas! 8 edifícios, sinergias, prestígio e progressão offline.',
+        time: '30–120 min'
+      }
+    ];
+
+    /* ===== DOM refs ===== */
+    const grid = document.getElementById('gamesGrid');
+    const searchInput = document.getElementById('searchInput');
+    const filtersEl = document.getElementById('filters');
+    const emptyState = document.getElementById('emptyState');
+    const visibleCountEl = document.getElementById('visibleCount');
+    const featuredDual = document.getElementById('featuredDual');
+    const grokFeaturedDual = document.getElementById('grokFeaturedDual');
+    const catalogLabel = document.getElementById('catalogLabel');
+
+    let currentFilter = 'all';
+    let searchTerm = '';
+
+    function matchesSearch(text) {
+      return !searchTerm || text.toLowerCase().includes(searchTerm);
+    }
+
+    /* ===== Render cards ===== */
+    function renderCards() {
+      grid.innerHTML = '';
+
+      /* Featured visibility */
+      let featuredVisible = 0;
+      FEATURED_LIST.forEach(f => {
+        const sec = document.getElementById(f.el);
+        const matchFilter = currentFilter === 'all' || currentFilter === f.difficulty;
+        const matchSearch = matchesSearch(f.title) || matchesSearch(f.keywords);
+        const show = matchFilter && matchSearch;
+        sec.style.display = show ? 'block' : 'none';
+        if (show) featuredVisible++;
+      });
+      featuredDual.style.display = featuredVisible > 0 ? 'flex' : 'none';
+
+      /* Grok featured visibility */
+      let grokFeaturedVisible = 0;
+      GROK_FEATURED_LIST.forEach(f => {
+        const sec = document.getElementById(f.el);
+        const matchFilter = currentFilter === 'all' || currentFilter === f.difficulty;
+        const matchSearch = matchesSearch(f.title) || matchesSearch(f.keywords);
+        const show = matchFilter && matchSearch;
+        sec.style.display = show ? 'block' : 'none';
+        if (show) grokFeaturedVisible++;
+      });
+      grokFeaturedDual.style.display = grokFeaturedVisible > 0 ? 'flex' : 'none';
+
+      const filtered = GAMES.filter(game => {
+        const matchesFilter = currentFilter === 'all' || game.difficulty === currentFilter;
+        const matchesSearchTerm = matchesSearch(game.title) || matchesSearch(game.description);
+        return matchesFilter && matchesSearchTerm;
+      });
+
+      filtered.forEach((game, i) => {
+        const card = document.createElement('article');
+        card.className = 'game-card';
+        card.style.animationDelay = `${i * 0.05}s`;
+        card.dataset.difficulty = game.difficulty;
+
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-icon">${game.icon}</span>
+            <span class="difficulty-badge diff-${game.difficulty}">${game.difficultyLabel}</span>
+          </div>
+          <div class="card-body">
+            <h2 class="card-title">${game.title}</h2>
+            <p class="card-desc">${game.description}</p>
+            <span class="card-time">⏱️ ${game.time}</span>
+          </div>
+          <div class="card-footer">
+            <a class="play-btn" href="${game.folder}/index.html" target="_blank" rel="noopener">
+              ▶ Jogar
+            </a>
+          </div>
+        `;
+
+        grid.appendChild(card);
+      });
+
+      const totalVisible = filtered.length + featuredVisible + grokFeaturedVisible;
+      visibleCountEl.textContent = totalVisible;
+      catalogLabel.style.display = totalVisible > 0 && filtered.length > 0 ? 'flex' : 'none';
+      emptyState.classList.toggle('visible', totalVisible === 0);
+    }
+
+    /* ===== Search ===== */
+    searchInput.addEventListener('input', (e) => {
+      searchTerm = e.target.value.toLowerCase().trim();
+      renderCards();
+    });
+
+    /* ===== Filter buttons ===== */
+    filtersEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+
+      filtersEl.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      renderCards();
+    });
+
+    /* ===== Init ===== */
+    renderCards();
+  </script>
+</body>
+</html>

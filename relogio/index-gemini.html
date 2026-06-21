@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chronos Quantum Clock - Hyper Particles</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            background: radial-gradient(circle at center, #070b14 0%, #010204 100%);
+            color: #e2e8f0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            overflow: hidden;
+            padding: 20px 10px;
+        }
+
+        header {
+            text-align: center;
+            z-index: 10;
+            margin-top: 10px;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 300;
+            letter-spacing: 0.25em;
+            text-transform: uppercase;
+            background: linear-gradient(45deg, #00f2fe, #4facfe, #9b51e0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 4px;
+        }
+
+        p {
+            font-size: 0.7rem;
+            letter-spacing: 0.15em;
+            color: #4a5568;
+            text-transform: uppercase;
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            max-width: 550px;
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            background: rgba(10, 17, 34, 0.6);
+            padding: 10px 20px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            z-index: 10;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            align-items: center;
+            font-size: 0.75rem;
+            margin-bottom: 10px;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #a0aec0;
+        }
+
+        select {
+            background: #111827;
+            color: #e2e8f0;
+            border: 1px solid #374151;
+            padding: 4px 10px;
+            border-radius: 20px;
+            outline: none;
+            cursor: pointer;
+            font-size: 0.75rem;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 30px;
+            height: 16px;
+        }
+
+        .switch input { opacity: 0; width: 0; height: 0; }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #374151;
+            transition: .3s;
+            border-radius: 20px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 12px;
+            width: 12px;
+            left: 2px;
+            bottom: 2px;
+            background-color: white;
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider { background-color: #00f2fe; }
+        input:checked + .slider:before { transform: translateX(14px); }
+
+        @media (max-width: 400px) {
+            h1 { font-size: 1.3rem; }
+            .controls { gap: 10px; padding: 8px 15px; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Quantum Clock</h1>
+        <p>Hyper Particle Engine</p>
+    </header>
+
+    <div class="canvas-container">
+        <canvas id="clockCanvas"></canvas>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Pulsar:</label>
+            <label class="switch">
+                <input type="checkbox" id="pulseToggle" checked>
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="control-group">
+            <label for="themeSelect">Tema:</label>
+            <select id="themeSelect">
+                <option value="neon">Neon Glow</option>
+                <option value="cyber">Cyberpunk</option>
+                <option value="mono">Minimal</option>
+            </select>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('clockCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const config = {
+            pulse: true,
+            theme: 'neon',
+            mouseRadius: 90
+        };
+
+        const themes = {
+            neon: { dial: '#00f2fe', H: '#9b51e0', M: '#00f2fe', S: '#ff007f', glow: 'rgba(0, 242, 254, 0.8)', bg: 'rgba(0, 242, 254, ' },
+            cyber: { dial: '#ffe600', H: '#ff007f', M: '#ffe600', S: '#00ffff', glow: 'rgba(255, 0, 127, 0.8)', bg: 'rgba(255, 0, 127, ' },
+            mono: { dial: '#ffffff', H: '#888888', M: '#ffffff', S: '#ffffff', glow: 'rgba(255, 255, 255, 0.5)', bg: 'rgba(255, 255, 255, ' }
+        };
+
+        const mouse = { x: null, y: null, active: false };
+        let w, h, radius, centerX, centerY, dpr;
+
+        function resize() {
+            dpr = window.devicePixelRatio || 1;
+            const rect = canvas.parentNode.getBoundingClientRect();
+            w = canvas.width = rect.width * dpr;
+            h = canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+            
+            centerX = rect.width / 2;
+            centerY = rect.height / 2;
+            radius = rect.width * 0.42;
+            config.mouseRadius = rect.width * 0.22;
+        }
+        window.addEventListener('resize', resize);
+
+        const updateMouse = (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            mouse.x = clientX - rect.left;
+            mouse.y = clientY - rect.top;
+            mouse.active = true;
+        };
+
+        canvas.addEventListener('mousemove', updateMouse);
+        canvas.addEventListener('touchstart', (e) => { updateMouse(e); e.preventDefault(); }, {passive: false});
+        canvas.addEventListener('touchmove', (e) => { updateMouse(e); e.preventDefault(); }, {passive: false});
+        canvas.addEventListener('mouseleave', () => mouse.active = false);
+        canvas.addEventListener('touchend', () => mouse.active = false);
+
+        document.getElementById('pulseToggle').addEventListener('change', (e) => config.pulse = e.target.checked);
+        document.getElementById('themeSelect').addEventListener('change', (e) => config.theme = e.target.value);
+
+        // Classe de Partícula Principal (Relógio)
+        class Particle {
+            constructor(tx, ty, size = 1.5) {
+                this.originX = tx;
+                this.originY = ty;
+                this.x = tx + (Math.random() - 0.5) * 50;
+                this.y = ty + (Math.random() - 0.5) * 50;
+                this.vx = 0;
+                this.vy = 0;
+                this.size = size;
+                this.spring = 0.07; 
+                this.damping = 0.80; 
+            }
+
+            update(tx, ty) {
+                this.originX = tx;
+                this.originY = ty;
+
+                let dx = this.originX - this.x;
+                let dy = this.originY - this.y;
+                this.vx += dx * this.spring;
+                this.vy += dy * this.spring;
+
+                if (mouse.active) {
+                    let mdx = this.x - mouse.x;
+                    let mdy = this.y - mouse.y;
+                    let dist = Math.hypot(mdx, mdy);
+
+                    if (dist < config.mouseRadius) {
+                        let force = (config.mouseRadius - dist) / config.mouseRadius;
+                        let push = force * 5.5; 
+                        let angle = Math.atan2(mdy, mdx);
+
+                        this.vx += Math.cos(angle) * push + Math.sin(angle) * (force * 3.5);
+                        this.vy += Math.sin(angle) * push - Math.cos(angle) * (force * 3.5);
+                    }
+                }
+
+                this.vx *= this.damping;
+                this.vy *= this.damping;
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw(color) {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // NOVA Classe de Partícula de Fundo Interativa (Névoa Dinâmica)
+        class BackgroundParticle {
+            constructor() {
+                this.reset(true);
+            }
+
+            reset(init = false) {
+                const logicalW = w / dpr;
+                const logicalH = h / dpr;
+                this.x = Math.random() * logicalW;
+                this.y = init ? Math.random() * logicalH : logicalH + 10;
+                this.vx = (Math.random() - 0.5) * 0.2;
+                this.vy = -(Math.random() * 0.4 + 0.1);
+                this.size = Math.random() * 1.5 + 0.5;
+                this.baseAlpha = Math.random() * 0.25 + 0.05;
+                this.alpha = this.baseAlpha;
+            }
+
+            update() {
+                // Movimento básico de subida
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Interação com o mouse (as partículas de fundo também desviam e giram!)
+                if (mouse.active) {
+                    let mdx = this.x - mouse.x;
+                    let mdy = this.y - mouse.y;
+                    let dist = Math.hypot(mdx, mdy);
+
+                    if (dist < config.mouseRadius * 1.2) {
+                        let force = (config.mouseRadius * 1.2 - dist) / (config.mouseRadius * 1.2);
+                        let angle = Math.atan2(mdy, mdx);
+                        
+                        // Empurrão suave de vento fluido
+                        this.x += Math.cos(angle + 0.4) * force * 2;
+                        this.y += Math.sin(angle + 0.4) * force * 2;
+                        this.alpha = Math.min(0.8, this.baseAlpha + force * 0.4); // Brilha ao tocar
+                    } else {
+                        this.alpha += (this.baseAlpha - this.alpha) * 0.1;
+                    }
+                } else {
+                    this.alpha += (this.baseAlpha - this.alpha) * 0.1;
+                }
+
+                if (this.y < -10 || this.x < -10 || this.x > (w / dpr) + 10) {
+                    this.reset(false);
+                }
+            }
+
+            draw(themeBg, pulse) {
+                ctx.fillStyle = `${themeBg}${this.alpha * pulse})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Pools de Partículas Expandidas
+        const dialParticles = [];    // Aumentado para 240 (Aro ultra definido)
+        const numberParticles = [];  // Aumentado para ~200 partículas nos números
+        const bgParticles = Array.from({ length: 800 }, () => new BackgroundParticle()); // Tempestade de fundo!
+        
+        const handHP = Array.from({ length: 40 }, () => new Particle(0, 0, 2.8)); 
+        const handMP = Array.from({ length: 65 }, () => new Particle(0, 0, 1.8)); 
+        const handSP = Array.from({ length: 85 }, () => new Particle(0, 0, 1.1)); 
+
+        function initClockStructures() {
+            // Anel externo denso
+            for (let i = 0; i < 240; i++) {
+                let angle = (i / 240) * Math.PI * 2;
+                dialParticles.push(new Particle(0, 0, 1.2));
+            }
+
+            // Definição geométrica dos números (Mais densa)
+            const numGeometries = {
+                1: [[0,-6], [0,-3], [0,0], [0,3], [0,6]],
+                2: [[-4,-6], [0,-6], [4,-6], [4,-3], [2,-1], [0,1], [-2,3], [-4,6], [0,6], [4,6]],
+                3: [[-4,-6], [0,-6], [4,-6], [4,-3], [0,0], [4,3], [4,6], [0,6], [-4,6]],
+                4: [[-4,-6], [-4,-3], [-4,0], [0,0], [4,-6], [4,-3], [4,0], [4,3], [4,6]],
+                5: [[4,-6], [0,-6], [-4,-6], [-4,-3], [-4,0], [0,0], [4,0], [4,3], [4,6], [0,6], [-4,6]],
+                6: [[4,-6], [0,-6], [-4,-6], [-4,-3], [-4,0], [0,0], [4,0], [4,3], [-4,3], [4,6], [0,6], [-4,6]],
+                7: [[-4,-6], [0,-6], [4,-6], [4,-3], [2,0], [1,3], [0,6]],
+                8: [[-4,-6], [0,-6], [4,-6], [-4,0], [0,0], [4,0], [-4,-3], [4,-3], [-4,3], [4,3], [-4,6], [0,6], [4,6]],
+                9: [[-4,-6], [0,-6], [4,-6], [-4,-3], [4,-3], [-4,0], [4,0], [0,0], [4,3], [4,6], [0,6]],
+                0: [[-4,-6], [0,-6], [4,-6], [-4,-3], [4,-3], [-4,0], [4,0], [-4,3], [4,3], [-4,6], [0,6], [4,6]]
+            };
+
+            for (let i = 1; i <= 12; i++) {
+                let angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+                let rRadius = radius * 0.75;
+                let nX = Math.cos(angle) * rRadius;
+                let nY = Math.sin(angle) * rRadius;
+
+                if (i >= 10) {
+                    let d2 = i % 10;
+                    numGeometries[1].forEach(pt => numberParticles.push({p: new Particle(0,0, 1.6), ox: nX + pt[0] * 1.1 - 6, oy: nY + pt[1] * 1.1}));
+                    numGeometries[d2].forEach(pt => numberParticles.push({p: new Particle(0,0, 1.6), ox: nX + pt[0] * 1.1 + 6, oy: nY + pt[1] * 1.1}));
+                } else {
+                    numGeometries[i].forEach(pt => numberParticles.push({p: new Particle(0,0, 1.6), ox: nX + pt[0] * 1.1, oy: nY + pt[1] * 1.1}));
+                }
+            }
+        }
+
+        function animate() {
+            // Rastro leve para o fundo infinito
+            ctx.fillStyle = 'rgba(2, 3, 6, 0.18)';
+            ctx.fillRect(0, 0, w, h);
+
+            const activeTheme = themes[config.theme];
+
+            const now = new Date();
+            const ms = now.getMilliseconds();
+            const s = now.getSeconds() + ms / 1000;
+            const m = now.getMinutes() + s / 60;
+            const hVal = (now.getHours() % 12) + m / 60;
+
+            const pulse = config.pulse ? 1 + Math.sin((ms / 1000) * Math.PI) * 0.03 : 1;
+
+            // 1. Renderizar as 800 Partículas Interativas de Fundo
+            bgParticles.forEach(p => {
+                p.update();
+                p.draw(activeTheme.bg, pulse);
+            });
+
+            // 2. Aro Externo
+            dialParticles.forEach((p, i) => {
+                let angle = (i / dialParticles.length) * Math.PI * 2;
+                let tx = centerX + Math.cos(angle) * (radius * pulse);
+                let ty = centerY + Math.sin(angle) * (radius * pulse);
+                p.update(tx, ty);
+                p.draw(activeTheme.dial);
+            });
+
+            // 3. Números (Todos os 12)
+            numberParticles.forEach(item => {
+                let tx = centerX + item.ox;
+                let ty = centerY + item.oy;
+                item.p.update(tx, ty);
+                item.p.draw(activeTheme.dial);
+            });
+
+            // Ativação do Glow Forte nos Ponteiros
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = activeTheme.glow;
+
+            // 4. Ponteiro de Horas
+            const angleH = (hVal / 12) * Math.PI * 2 - Math.PI / 2;
+            handHP.forEach((p, idx) => {
+                let len = (idx / handHP.length) * (radius * 0.48);
+                p.update(centerX + Math.cos(angleH) * len, centerY + Math.sin(angleH) * len);
+                p.draw(activeTheme.H);
+            });
+
+            // 5. Ponteiro de Minutos
+            const angleM = (m / 60) * Math.PI * 2 - Math.PI / 2;
+            handMP.forEach((p, idx) => {
+                let len = (idx / handMP.length) * (radius * 0.72);
+                p.update(centerX + Math.cos(angleM) * len, centerY + Math.sin(angleM) * len);
+                p.draw(activeTheme.M);
+            });
+
+            // 6. Ponteiro de Segundos
+            const angleS = (s / 60) * Math.PI * 2 - Math.PI / 2;
+            handSP.forEach((p, idx) => {
+                let len = (idx / handSP.length) * (radius * 0.86);
+                p.update(centerX + Math.cos(angleS) * len, centerY + Math.sin(angleS) * len);
+                p.draw(activeTheme.S);
+            });
+
+            // Reset do Glow e Nó Central
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = activeTheme.dial;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            requestAnimationFrame(animate);
+        }
+
+        resize();
+        initClockStructures();
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Connect 4 — Agente Grok Pensante</title>
+  <style>
+    /* ============================================================
+       Connect 4 com Agente Grok — Variáveis e reset
+       ============================================================ */
+    :root {
+      --bg: #070b14;
+      --bg-panel: #0f1629;
+      --bg-card: #141d35;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8edf7;
+      --text-muted: #8b9ab8;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.35);
+      --grok: #22d3ee;
+      --grok-glow: rgba(34, 211, 238, 0.3);
+      --player1: #ef4444;
+      --player1-glow: rgba(239, 68, 68, 0.5);
+      --player2: #fbbf24;
+      --player2-glow: rgba(251, 191, 36, 0.5);
+      --board: #1e3a8a;
+      --board-hole: #0a0e17;
+      --win: #a78bfa;
+      --radius: 18px;
+      --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      background-image:
+        radial-gradient(ellipse at 20% 0%, rgba(34, 211, 238, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 100%, rgba(16, 185, 129, 0.06) 0%, transparent 50%);
+      color: var(--text);
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    /* ===== Layout principal ===== */
+    .app {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1.25rem 1rem 2rem;
+      animation: fadeIn 0.5s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ===== Cabeçalho ===== */
+    header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .logo {
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--grok), var(--accent), #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      margin-top: 0.3rem;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.75rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.85rem;
+      transition: color var(--transition);
+    }
+
+    .back-link:hover { color: var(--grok); }
+
+    /* ===== Telas (menu / jogo) ===== */
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    /* ===== Menu ===== */
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .menu-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      text-align: center;
+      transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .menu-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(34, 211, 238, 0.25);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .menu-card.featured {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: linear-gradient(145deg, #0f1f2e, var(--bg-card));
+    }
+
+    .menu-icon { font-size: 2.8rem; margin-bottom: 0.75rem; }
+
+    .menu-card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .menu-card p {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-bottom: 1.25rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.5rem;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: var(--transition);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      width: 100%;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn-grok {
+      background: linear-gradient(135deg, var(--grok), #0891b2);
+      color: #fff;
+      box-shadow: 0 4px 20px var(--grok-glow);
+    }
+
+    .btn-grok:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 28px var(--grok-glow);
+    }
+
+    .btn-secondary {
+      background: var(--bg-panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      border-color: var(--grok);
+      color: var(--grok);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      width: auto;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.85rem;
+    }
+
+    /* ===== Área de jogo ===== */
+    .game-layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    .game-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    /* ===== Barra de status ===== */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.85rem 1.25rem;
+    }
+
+    .turn-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .turn-disc {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      box-shadow: inset 0 -3px 6px rgba(0,0,0,0.3);
+      transition: transform 0.4s ease;
+    }
+
+    .turn-disc.p1 { background: radial-gradient(circle at 35% 30%, #fca5a5, var(--player1)); }
+    .turn-disc.p2 { background: radial-gradient(circle at 35% 30%, #fde68a, var(--player2)); }
+    .turn-disc.thinking { animation: pulse 1s ease infinite; }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--grok-glow); }
+      50%      { transform: scale(1.08); box-shadow: 0 0 16px 4px var(--grok-glow); }
+    }
+
+    .mode-tag {
+      font-size: 0.75rem;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      color: var(--grok);
+      border: 1px solid rgba(34, 211, 238, 0.2);
+    }
+
+    /* ===== Placar ===== */
+    .scoreboard {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .score-item {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: var(--bg-panel);
+      border-radius: 10px;
+      padding: 0.4rem 0.75rem;
+      font-size: 0.82rem;
+    }
+
+    .score-disc {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+    }
+
+    .score-disc.p1 { background: var(--player1); }
+    .score-disc.p2 { background: var(--player2); }
+    .score-num { font-weight: 700; font-size: 1rem; }
+
+    /* ===== Tabuleiro ===== */
+    .board-wrapper {
+      position: relative;
+      background: linear-gradient(180deg, #2563eb 0%, var(--board) 40%, #1e40af 100%);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.45),
+        inset 0 2px 0 rgba(255,255,255,0.1);
+      border: 2px solid rgba(59, 130, 246, 0.4);
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 10px;
+      position: relative;
+    }
+
+    /* Coluna clicável (área invisível sobre o tabuleiro) */
+    .column-overlay {
+      position: absolute;
+      inset: 14px;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 10px;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .column-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: background var(--transition);
+      position: relative;
+    }
+
+    .column-btn:hover:not(.disabled) {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .column-btn.disabled {
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    /* Preview da peça ao passar o mouse */
+    .column-preview {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 16px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+
+    .column-btn:hover:not(.disabled) .column-preview { opacity: 0.45; }
+    .column-preview.p1 { background: radial-gradient(circle at 35% 30%, #fca5a5, var(--player1)); }
+    .column-preview.p2 { background: radial-gradient(circle at 35% 30%, #fde68a, var(--player2)); }
+
+    /* Células do tabuleiro */
+    .cell {
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--board-hole);
+      box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.6);
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Peças — posição final sempre no fundo da célula (translateY(0)) */
+    .disc {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      transform: translateY(0);
+      box-shadow: inset 0 -4px 8px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.3);
+    }
+
+    .disc.p1 { background: radial-gradient(circle at 35% 30%, #fca5a5, #dc2626, var(--player1)); }
+    .disc.p2 { background: radial-gradient(circle at 35% 30%, #fde68a, #d97706, var(--player2)); }
+
+    /* Animação de queda — só durante .drop; ao terminar fica parada no fundo */
+    .disc.drop {
+      animation: dropDisc 0.45s cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
+    }
+
+    @keyframes dropDisc {
+      0%   { transform: translateY(calc(-1 * var(--fall-distance, 600%) - 10%)); }
+      70%  { transform: translateY(6%); }
+      85%  { transform: translateY(-2%); }
+      100% { transform: translateY(0); }
+    }
+
+    /* Peças vencedoras — brilho pulsante */
+    .disc.win {
+      animation: winGlow 1.2s ease infinite;
+      z-index: 2;
+    }
+
+    @keyframes winGlow {
+      0%, 100% { box-shadow: 0 0 12px 4px var(--win), inset 0 -4px 8px rgba(0,0,0,0.35); }
+      50%      { box-shadow: 0 0 24px 8px var(--win), inset 0 -4px 8px rgba(0,0,0,0.35); }
+    }
+
+    /* ===== Painel de raciocínio Grok ===== */
+    .thinking-panel {
+      background: var(--bg-card);
+      border: 1px solid rgba(34, 211, 238, 0.2);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100dvh - 4rem);
+      position: sticky;
+      top: 1rem;
+      overflow: hidden;
+    }
+
+    .thinking-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(34,211,238,0.08), rgba(16,185,129,0.05));
+    }
+
+    .grok-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--grok), var(--accent));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      box-shadow: 0 0 16px var(--grok-glow);
+    }
+
+    .thinking-header h3 {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .thinking-header span {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .thinking-status {
+      margin-left: auto;
+      font-size: 0.72rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent);
+    }
+
+    .thinking-status.active {
+      background: rgba(34, 211, 238, 0.15);
+      color: var(--grok);
+      animation: blink 1.5s ease infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0.5; }
+    }
+
+    .thinking-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      min-height: 280px;
+      max-height: 480px;
+      scroll-behavior: smooth;
+    }
+
+    /* Entradas de raciocínio */
+    .thought {
+      padding: 0.7rem 0.9rem;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      border-left: 3px solid transparent;
+      animation: thoughtIn 0.35s ease;
+      opacity: 0;
+      animation-fill-mode: forwards;
+    }
+
+    @keyframes thoughtIn {
+      from { opacity: 0; transform: translateX(-8px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .thought.scan    { background: rgba(59,130,246,0.1);  border-color: #3b82f6; }
+    .thought.threat  { background: rgba(239,68,68,0.1);   border-color: var(--player1); }
+    .thought.attack  { background: rgba(251,191,36,0.1); border-color: var(--player2); }
+    .thought.eval    { background: rgba(139,92,246,0.1); border-color: #8b5cf6; }
+    .thought.strategy{ background: rgba(16,185,129,0.1);  border-color: var(--accent); }
+    .thought.decision{ background: rgba(34,211,238,0.15);  border-color: var(--grok); font-weight: 600; }
+
+    .thought-label {
+      font-weight: 700;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.25rem;
+      opacity: 0.85;
+    }
+
+    .thought-idle {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      text-align: center;
+      padding: 2rem 1rem;
+      line-height: 1.6;
+    }
+
+    /* ===== Overlay de fim de jogo ===== */
+    .game-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 11, 20, 0.75);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 1rem;
+    }
+
+    .game-overlay.visible {
+      display: flex;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .overlay-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 2rem;
+      text-align: center;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+    }
+
+    .overlay-icon { font-size: 3.5rem; margin-bottom: 0.75rem; }
+
+    .overlay-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .overlay-card p {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+      font-size: 0.92rem;
+    }
+
+    .overlay-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    /* ===== Responsivo ===== */
+    @media (max-width: 900px) {
+      .game-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .thinking-panel {
+        position: static;
+        max-height: none;
+      }
+
+      .thinking-body {
+        max-height: 320px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .board-grid, .column-overlay { gap: 6px; }
+      .board-wrapper { padding: 10px; }
+      .column-overlay { inset: 10px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app">
+    <header>
+      <h1 class="logo">🔴 Connect 4 — Agente Grok</h1>
+      <p class="subtitle">4 em Linha com IA pensante · Veja o raciocínio em tempo real</p>
+      <a class="back-link" href="../index.html">← Voltar ao Arcade Hub</a>
+    </header>
+
+    <!-- ===== TELA: Menu de modos ===== -->
+    <section class="screen active" id="menuScreen">
+      <div class="menu-grid">
+        <article class="menu-card featured">
+          <div class="menu-icon">🧠</div>
+          <h2>Jogador vs Grok</h2>
+          <p>Você (vermelho) contra o Agente Grok (amarelo). Acompanhe cada passo do raciocínio da IA!</p>
+          <button class="btn btn-grok" data-mode="pvg">▶ Desafiar o Grok</button>
+        </article>
+        <article class="menu-card">
+          <div class="menu-icon">🤖</div>
+          <h2>Grok vs Grok</h2>
+          <p>Dois agentes Grok duelam! Observe estratégias ofensivas e defensivas de ambos os lados.</p>
+          <button class="btn btn-grok" data-mode="gvg">▶ Assistir Duelo IA</button>
+        </article>
+        <article class="menu-card">
+          <div class="menu-icon">👥</div>
+          <h2>Jogador vs Jogador</h2>
+          <p>Modo local para dois humanos no mesmo dispositivo. Sem IA — pura diversão!</p>
+          <button class="btn btn-secondary" data-mode="pvp">▶ Jogar a Dois</button>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===== TELA: Jogo ===== -->
+    <section class="screen" id="gameScreen">
+      <div class="game-layout">
+        <div class="game-main">
+          <!-- Barra de status e placar -->
+          <div class="status-bar">
+            <div class="turn-indicator">
+              <div class="turn-disc p1" id="turnDisc"></div>
+              <span id="turnText">Vez do Jogador 1</span>
+            </div>
+            <span class="mode-tag" id="modeTag">Modo</span>
+            <div class="scoreboard">
+              <div class="score-item">
+                <span class="score-disc p1"></span>
+                <span id="p1Label">P1</span>
+                <span class="score-num" id="scoreP1">0</span>
+              </div>
+              <div class="score-item">
+                <span>🤝</span>
+                <span class="score-num" id="scoreDraw">0</span>
+              </div>
+              <div class="score-item">
+                <span class="score-disc p2"></span>
+                <span id="p2Label">P2</span>
+                <span class="score-num" id="scoreP2">0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabuleiro -->
+          <div class="board-wrapper" id="boardWrapper">
+            <div class="board-grid" id="boardGrid"></div>
+            <div class="column-overlay" id="columnOverlay"></div>
+          </div>
+
+          <button class="btn btn-ghost" id="btnBack">← Voltar ao menu</button>
+        </div>
+
+        <!-- Painel de raciocínio do Agente Grok -->
+        <aside class="thinking-panel" id="thinkingPanel">
+          <div class="thinking-header">
+            <div class="grok-avatar">🤖</div>
+            <div>
+              <h3>Agente Grok</h3>
+              <span id="grokAgentName">Raciocínio em tempo real</span>
+            </div>
+            <span class="thinking-status" id="thinkingStatus">Aguardando</span>
+          </div>
+          <div class="thinking-body" id="thinkingBody">
+            <p class="thought-idle">O painel mostrará o processo de pensamento do Agente Grok quando for a vez da IA jogar.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </div>
+
+  <!-- Overlay de vitória / empate -->
+  <div class="game-overlay" id="gameOverlay">
+    <div class="overlay-card">
+      <div class="overlay-icon" id="overlayIcon">🏆</div>
+      <h2 id="overlayTitle">Vitória!</h2>
+      <p id="overlayMessage">Alguém conectou 4 peças!</p>
+      <div class="overlay-actions">
+        <button class="btn btn-grok" id="btnRematch">🔄 Revanche</button>
+        <button class="btn btn-secondary" id="btnMenu">🏠 Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       CONNECT 4 — AGENTE GROK PENSANTE
+       Lógica completa: tabuleiro, IA minimax, raciocínio visível,
+       animações, placar e modos de jogo.
+       ============================================================ */
+
+    // ----- Constantes do tabuleiro -----
+    const ROWS = 6;
+    const COLS = 7;
+    const EMPTY = 0;
+    const P1 = 1;  // Vermelho
+    const P2 = 2;  // Amarelo
+
+    // Pontuação heurística para o minimax
+    const SCORE_WIN  = 100000;
+    const SCORE_LOSE = -100000;
+
+    // ----- Estado global do jogo -----
+    let board = [];           // Matriz 6×7
+    let currentPlayer = P1;
+    let gameMode = 'pvp';     // 'pvp' | 'pvg' | 'gvg'
+    let gameOver = false;
+    let isAnimating = false;
+    let aiThinking = false;
+    let scores = { p1: 0, p2: 0, draw: 0 };
+
+    // Quem é controlado pela IA em cada modo
+    const AI_PLAYERS = {
+      pvp: [],
+      pvg: [P2],
+      gvg: [P1, P2]
+    };
+
+    // Nomes exibidos por modo
+    const MODE_LABELS = {
+      pvp: '👥 Jogador vs Jogador',
+      pvg: '🧠 Jogador vs Grok',
+      gvg: '🤖 Grok vs Grok'
+    };
+
+    const PLAYER_NAMES = {
+      pvp: { p1: 'Jogador 1', p2: 'Jogador 2' },
+      pvg: { p1: 'Você', p2: 'Grok' },
+      gvg: { p1: 'Grok Alpha', p2: 'Grok Beta' }
+    };
+
+    // ----- Referências DOM -----
+    const menuScreen    = document.getElementById('menuScreen');
+    const gameScreen    = document.getElementById('gameScreen');
+    const boardGrid     = document.getElementById('boardGrid');
+    const columnOverlay = document.getElementById('columnOverlay');
+    const turnDisc      = document.getElementById('turnDisc');
+    const turnText      = document.getElementById('turnText');
+    const modeTag       = document.getElementById('modeTag');
+    const thinkingBody  = document.getElementById('thinkingBody');
+    const thinkingStatus= document.getElementById('thinkingStatus');
+    const grokAgentName = document.getElementById('grokAgentName');
+    const gameOverlay   = document.getElementById('gameOverlay');
+
+    /* ============================================================
+       INICIALIZAÇÃO E PLACAR (localStorage)
+       ============================================================ */
+
+    /** Carrega placar salvo do navegador */
+    function loadScores() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('connect4-grok-scores') || '{}');
+        scores = { p1: saved.p1 || 0, p2: saved.p2 || 0, draw: saved.draw || 0 };
+      } catch { scores = { p1: 0, p2: 0, draw: 0 }; }
+    }
+
+    /** Persiste placar no localStorage */
+    function saveScores() {
+      localStorage.setItem('connect4-grok-scores', JSON.stringify(scores));
+    }
+
+    /** Atualiza exibição do placar na UI */
+    function updateScoreDisplay() {
+      document.getElementById('scoreP1').textContent = scores.p1;
+      document.getElementById('scoreP2').textContent = scores.p2;
+      document.getElementById('scoreDraw').textContent = scores.draw;
+    }
+
+    /* ============================================================
+       TABULEIRO — criação, renderização e jogadas
+       ============================================================ */
+
+    /** Cria tabuleiro vazio (todas células = 0) */
+    function createEmptyBoard() {
+      return Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+    }
+
+    /** Retorna a linha mais baixa disponível numa coluna, ou -1 se cheia */
+    function getDropRow(col) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r][col] === EMPTY) return r;
+      }
+      return -1;
+    }
+
+    /** Verifica se uma coluna aceita nova peça */
+    function isValidMove(col) {
+      return col >= 0 && col < COLS && board[0][col] === EMPTY;
+    }
+
+    /** Lista todas as colunas com jogadas válidas */
+    function getValidColumns() {
+      return [...Array(COLS).keys()].filter(isValidMove);
+    }
+
+    /** Aplica jogada na matriz (sem animação) */
+    function applyMove(col, player) {
+      const row = getDropRow(col);
+      if (row === -1) return -1;
+      board[row][col] = player;
+      return row;
+    }
+
+    /** Constrói células do tabuleiro e botões de coluna */
+    function buildBoardDOM() {
+      boardGrid.innerHTML = '';
+      columnOverlay.innerHTML = '';
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          cell.dataset.row = r;
+          cell.dataset.col = c;
+          boardGrid.appendChild(cell);
+        }
+      }
+
+      for (let c = 0; c < COLS; c++) {
+        const btn = document.createElement('div');
+        btn.className = 'column-btn';
+        btn.dataset.col = c;
+
+        const preview = document.createElement('div');
+        preview.className = 'column-preview';
+        btn.appendChild(preview);
+
+        btn.addEventListener('click', () => handleColumnClick(c));
+        columnOverlay.appendChild(btn);
+      }
+    }
+
+    /** Renderiza peças existentes no tabuleiro (sem animação de queda) */
+    function renderBoard(winCells = []) {
+      const cells = boardGrid.querySelectorAll('.cell');
+      cells.forEach(cell => {
+        const r = +cell.dataset.row;
+        const c = +cell.dataset.col;
+        const val = board[r][c];
+
+        // Remove peça antiga
+        const old = cell.querySelector('.disc');
+        if (old) old.remove();
+
+        if (val !== EMPTY) {
+          const disc = document.createElement('div');
+          disc.className = `disc p${val}`;
+          if (winCells.some(([wr, wc]) => wr === r && wc === c)) {
+            disc.classList.add('win');
+          }
+          cell.appendChild(disc);
+        }
+      });
+
+      // Atualiza estado dos botões de coluna
+      const isHumanTurn = !gameOver && !isAnimating && !aiThinking &&
+        !AI_PLAYERS[gameMode].includes(currentPlayer);
+
+      columnOverlay.querySelectorAll('.column-btn').forEach(btn => {
+        const col = +btn.dataset.col;
+        const valid = isValidMove(col);
+        btn.classList.toggle('disabled', !valid || !isHumanTurn);
+
+        const preview = btn.querySelector('.column-preview');
+        preview.className = `column-preview p${currentPlayer}`;
+      });
+    }
+
+    /** Anima peça caindo numa coluna específica */
+    function animateDrop(col, player, row) {
+      return new Promise(resolve => {
+        const cell = boardGrid.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+        const disc = document.createElement('div');
+        disc.className = `disc p${player} drop`;
+        // Distância proporcional à altura: quanto mais alto, mais longe cai
+        disc.style.setProperty('--fall-distance', `${(row + 1) * 100}%`);
+        cell.appendChild(disc);
+
+        const finish = () => {
+          disc.classList.remove('drop');
+          disc.style.transform = 'translateY(0)';
+          resolve();
+        };
+
+        disc.addEventListener('animationend', finish, { once: true });
+        setTimeout(finish, 500);
+      });
+    }
+
+    /* ============================================================
+       DETECÇÃO DE VITÓRIA E EMPATE
+       ============================================================ */
+
+    /** Verifica 4 em linha a partir de uma posição e direção */
+    function countDirection(r, c, dr, dc, player) {
+      let count = 0;
+      let nr = r, nc = c;
+      while (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === player) {
+        count++;
+        nr += dr;
+        nc += dc;
+      }
+      return count;
+    }
+
+    /** Retorna as 4 células vencedoras se existirem, senão null */
+    function checkWinFrom(r, c, player) {
+      const directions = [
+        [0, 1],   // horizontal
+        [1, 0],   // vertical
+        [1, 1],   // diagonal ↘
+        [1, -1]   // diagonal ↙
+      ];
+
+      for (const [dr, dc] of directions) {
+        const cells = [[r, c]];
+        // Conta numa direção
+        let nr = r + dr, nc = c + dc;
+        while (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === player) {
+          cells.push([nr, nc]);
+          nr += dr; nc += dc;
+        }
+        // Conta na direção oposta
+        nr = r - dr; nc = c - dc;
+        while (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === player) {
+          cells.unshift([nr, nc]);
+          nr -= dr; nc -= dc;
+        }
+        if (cells.length >= 4) return cells.slice(0, 4);
+      }
+      return null;
+    }
+
+    /** Verifica vitória após última jogada */
+    function checkWin(lastRow, lastCol, player) {
+      return checkWinFrom(lastRow, lastCol, player);
+    }
+
+    /** Tabuleiro cheio = empate */
+    function isBoardFull() {
+      return board[0].every(cell => cell !== EMPTY);
+    }
+
+    /* ============================================================
+       IA GROK — Minimax com poda alfa-beta + raciocínio detalhado
+       ============================================================ */
+
+    /**
+     * Avalia sequências de peças para heurística.
+     * Conta quantas células de um jogador existem numa janela de 4.
+     */
+    function evaluateWindow(window, player) {
+      const opponent = player === P1 ? P2 : P1;
+      const playerCount = window.filter(v => v === player).length;
+      const oppCount    = window.filter(v => v === opponent).length;
+      const emptyCount  = window.filter(v => v === EMPTY).length;
+
+      if (playerCount === 4) return SCORE_WIN;
+      if (oppCount === 4) return SCORE_LOSE;
+
+      // Pontuação heurística por ameaças e oportunidades
+      if (playerCount === 3 && emptyCount === 1) return 50;
+      if (playerCount === 2 && emptyCount === 2) return 8;
+      if (oppCount === 3 && emptyCount === 1) return -80;
+      if (oppCount === 2 && emptyCount === 2) return -6;
+
+      return 0;
+    }
+
+    /** Pontua posição geral do tabuleiro para um jogador */
+    function evaluateBoard(player) {
+      let score = 0;
+
+      // Bônus por controle do centro (estratégia clássica do Connect 4)
+      const centerCol = Math.floor(COLS / 2);
+      const centerCount = board.filter(row => row[centerCol] === player).length;
+      score += centerCount * 6;
+
+      // Avalia todas as janelas horizontais, verticais e diagonais de 4
+      // Horizontal
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c <= COLS - 4; c++) {
+          score += evaluateWindow([board[r][c], board[r][c+1], board[r][c+2], board[r][c+3]], player);
+        }
+      }
+      // Vertical
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r <= ROWS - 4; r++) {
+          score += evaluateWindow([board[r][c], board[r+1][c], board[r+2][c], board[r+3][c]], player);
+        }
+      }
+      // Diagonal ↘
+      for (let r = 0; r <= ROWS - 4; r++) {
+        for (let c = 0; c <= COLS - 4; c++) {
+          score += evaluateWindow([board[r][c], board[r+1][c+1], board[r+2][c+2], board[r+3][c+3]], player);
+        }
+      }
+      // Diagonal ↙
+      for (let r = 3; r < ROWS; r++) {
+        for (let c = 0; c <= COLS - 4; c++) {
+          score += evaluateWindow([board[r][c], board[r-1][c+1], board[r-2][c+2], board[r-3][c+3]], player);
+        }
+      }
+
+      return score;
+    }
+
+    /**
+     * Minimax com poda alfa-beta.
+     * Retorna { score, col } com a melhor jogada.
+     */
+    function minimax(depth, alpha, beta, maximizing, player, aiPlayer) {
+      const opponent = aiPlayer === P1 ? P2 : P1;
+      const validCols = getValidColumns();
+
+      // Verifica vitória/derrota imediata
+      for (const col of validCols) {
+        const row = getDropRow(col);
+        board[row][col] = aiPlayer;
+        if (checkWin(row, col, aiPlayer)) {
+          board[row][col] = EMPTY;
+          return { score: SCORE_WIN + depth, col };
+        }
+        board[row][col] = EMPTY;
+      }
+
+      for (const col of validCols) {
+        const row = getDropRow(col);
+        board[row][col] = opponent;
+        if (checkWin(row, col, opponent)) {
+          board[row][col] = EMPTY;
+          return { score: SCORE_LOSE - depth, col };
+        }
+        board[row][col] = EMPTY;
+      }
+
+      if (depth === 0 || validCols.length === 0) {
+        return { score: evaluateBoard(aiPlayer), col: validCols[0] ?? -1 };
+      }
+
+      // Ordena colunas: centro primeiro (melhora poda)
+      const orderedCols = [...validCols].sort((a, b) =>
+        Math.abs(a - 3) - Math.abs(b - 3)
+      );
+
+      let bestCol = orderedCols[0];
+      let bestScore = maximizing ? -Infinity : Infinity;
+
+      for (const col of orderedCols) {
+        const row = getDropRow(col);
+        board[row][col] = maximizing ? aiPlayer : opponent;
+
+        const result = minimax(depth - 1, alpha, beta, !maximizing, player, aiPlayer);
+        board[row][col] = EMPTY;
+
+        if (maximizing) {
+          if (result.score > bestScore) { bestScore = result.score; bestCol = col; }
+          alpha = Math.max(alpha, bestScore);
+        } else {
+          if (result.score < bestScore) { bestScore = result.score; bestCol = col; }
+          beta = Math.min(beta, bestScore);
+        }
+
+        if (beta <= alpha) break; // Poda alfa-beta
+      }
+
+      return { score: bestScore, col: bestCol };
+    }
+
+    /** Analisa ameaças do oponente no tabuleiro atual */
+    function detectThreats(aiPlayer) {
+      const opponent = aiPlayer === P1 ? P2 : P1;
+      const threats = [];
+      const opportunities = [];
+
+      for (const col of getValidColumns()) {
+        const row = getDropRow(col);
+        board[row][col] = opponent;
+        if (checkWin(row, col, opponent)) {
+          threats.push(col);
+        }
+        board[row][col] = EMPTY;
+
+        board[row][col] = aiPlayer;
+        if (checkWin(row, col, aiPlayer)) {
+          opportunities.push(col);
+        }
+        board[row][col] = EMPTY;
+      }
+
+      return { threats, opportunities };
+    }
+
+    /** Avalia e ranqueia colunas para exibição no painel de raciocínio */
+    function rankColumns(aiPlayer) {
+      const rankings = [];
+      for (const col of getValidColumns()) {
+        const row = getDropRow(col);
+        board[row][col] = aiPlayer;
+        const score = evaluateBoard(aiPlayer);
+        board[row][col] = EMPTY;
+        rankings.push({ col, score });
+      }
+      return rankings.sort((a, b) => b.score - a.score);
+    }
+
+    /* ============================================================
+       PAINEL DE RACIOCÍNIO — exibição passo a passo
+       ============================================================ */
+
+    /** Limpa o painel de pensamento */
+    function clearThoughts() {
+      thinkingBody.innerHTML = '';
+    }
+
+    /** Adiciona uma entrada de raciocínio com animação */
+    function addThought(type, label, text) {
+      const el = document.createElement('div');
+      el.className = `thought ${type}`;
+      el.innerHTML = `<div class="thought-label">${label}</div>${text}`;
+      el.style.animationDelay = '0s';
+      thinkingBody.appendChild(el);
+      thinkingBody.scrollTop = thinkingBody.scrollHeight;
+      return el;
+    }
+
+    /** Pausa assíncrona para simular "pensamento" visível */
+    function delay(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    /**
+     * Executa o processo de raciocínio visível do Agente Grok
+     * e retorna a coluna escolhida.
+     */
+    async function grokThink(aiPlayer) {
+      aiThinking = true;
+      const agentName = aiPlayer === P1 ? PLAYER_NAMES[gameMode].p1 : PLAYER_NAMES[gameMode].p2;
+      const opponent  = aiPlayer === P1 ? P2 : P1;
+
+      grokAgentName.textContent = agentName;
+      thinkingStatus.textContent = 'Pensando...';
+      thinkingStatus.classList.add('active');
+      clearThoughts();
+
+      const validCols = getValidColumns();
+      const depth = gameMode === 'gvg' ? 5 : 6; // Profundidade do minimax
+
+      // Passo 1: Análise do tabuleiro
+      addThought('scan', '🔍 Analisando tabuleiro',
+        `Examinando ${ROWS}×${COLS} células. ${validCols.length} coluna(s) disponível(is): ` +
+        validCols.map(c => c + 1).join(', ') + '.');
+      await delay(600);
+
+      // Passo 2: Contagem de peças
+      const p1Count = board.flat().filter(v => v === P1).length;
+      const p2Count = board.flat().filter(v => v === P2).length;
+      addThought('scan', '📊 Estado atual',
+        `Vermelho: ${p1Count} peça(s) · Amarelo: ${p2Count} peça(s). ` +
+        `Jogando como <strong>${agentName}</strong> (${aiPlayer === P1 ? '🔴' : '🟡'}).`);
+      await delay(500);
+
+      // Passo 3: Detecção de ameaças
+      const { threats, opportunities } = detectThreats(aiPlayer);
+
+      if (threats.length > 0) {
+        addThought('threat', '⚠️ Ameaça crítica detectada',
+          `Oponente pode vencer na(s) coluna(s): <strong>${threats.map(c => c + 1).join(', ')}</strong>. ` +
+          `Bloqueio é prioridade máxima!`);
+        await delay(700);
+      } else {
+        addThought('threat', '✅ Sem ameaças imediatas',
+          'Nenhuma vitória direta do oponente no próximo turno. Posso jogar estrategicamente.');
+        await delay(450);
+      }
+
+      // Passo 4: Oportunidades ofensivas
+      if (opportunities.length > 0) {
+        addThought('attack', '🎯 Oportunidade de vitória!',
+          `Posso vencer agora na(s) coluna(s): <strong>${opportunities.map(c => c + 1).join(', ')}</strong>! ` +
+          `Jogada ofensiva recomendada.`);
+        await delay(700);
+      } else {
+        addThought('attack', '🔎 Buscando sequências',
+          'Nenhuma vitória imediata. Vou construir ameaças duplas e controlar o centro.');
+        await delay(500);
+      }
+
+      // Passo 5: Avaliação de colunas
+      const rankings = rankColumns(aiPlayer);
+      const top3 = rankings.slice(0, 3);
+      addThought('eval', '🧮 Avaliando colunas',
+        top3.map((r, i) =>
+          `Coluna ${r.col + 1}: score ${r.score > 0 ? '+' : ''}${r.score}`
+        ).join('<br>') +
+        (rankings.length > 3 ? `<br><em>...e mais ${rankings.length - 3} coluna(s)</em>` : ''));
+      await delay(650);
+
+      // Passo 6: Estratégia
+      const centerBonus = board.filter(row => row[3] === aiPlayer).length;
+      addThought('strategy', '🧠 Estratégia',
+        `Controle do centro: ${centerBonus}/6 células na coluna 4. ` +
+        `Executando minimax (profundidade ${depth}) com poda alfa-beta ` +
+        `para simular ${depth} jogadas à frente...`);
+      await delay(800);
+
+      // Passo 7: Cálculo real via minimax
+      const maximizing = currentPlayer === aiPlayer;
+      const { score, col } = minimax(depth, -Infinity, Infinity, maximizing, currentPlayer, aiPlayer);
+
+      // Passo 8: Decisão final
+      let reason = '';
+      if (opportunities.includes(col)) {
+        reason = 'Vitória garantida nesta coluna!';
+      } else if (threats.includes(col)) {
+        reason = 'Bloqueio defensivo necessário.';
+      } else if (col === 3) {
+        reason = 'Coluna central oferece mais opções futuras.';
+      } else {
+        reason = `Melhor score heurístico (${score}) entre todas as opções.`;
+      }
+
+      addThought('decision', '✅ Decisão final',
+        `Jogar na <strong>coluna ${col + 1}</strong> (linha ${getDropRow(col) + 1}). ${reason}`);
+      await delay(500);
+
+      thinkingStatus.textContent = 'Jogou!';
+      thinkingStatus.classList.remove('active');
+      aiThinking = false;
+
+      return col;
+    }
+
+    /* ============================================================
+       FLUXO DO JOGO — cliques, turnos, fim de partida
+       ============================================================ */
+
+    /** Atualiza indicador de vez na barra de status */
+    function updateTurnIndicator() {
+      const names = PLAYER_NAMES[gameMode];
+      const name = currentPlayer === P1 ? names.p1 : names.p2;
+      const isAI = AI_PLAYERS[gameMode].includes(currentPlayer);
+
+      turnDisc.className = `turn-disc p${currentPlayer}`;
+      turnDisc.classList.toggle('thinking', isAI && aiThinking);
+
+      if (isAI && aiThinking) {
+        turnText.textContent = `${name} está pensando...`;
+      } else {
+        turnText.textContent = `Vez de ${name}`;
+      }
+    }
+
+    /** Processa clique numa coluna (jogador humano) */
+    async function handleColumnClick(col) {
+      if (gameOver || isAnimating || aiThinking) return;
+      if (AI_PLAYERS[gameMode].includes(currentPlayer)) return;
+      if (!isValidMove(col)) return;
+
+      await playMove(col, currentPlayer);
+    }
+
+    /** Desabilita colunas durante animação (sem re-renderizar peças) */
+    function lockColumns() {
+      columnOverlay.querySelectorAll('.column-btn').forEach(btn => {
+        btn.classList.add('disabled');
+      });
+    }
+
+    /** Executa uma jogada completa: animação + verificação + troca de turno */
+    async function playMove(col, player) {
+      isAnimating = true;
+      const row = applyMove(col, player);
+      if (row === -1) { isAnimating = false; return; }
+
+      // Apenas trava colunas — animateDrop renderiza a peça caindo
+      lockColumns();
+      await animateDrop(col, player, row);
+
+      // Verifica vitória
+      const winCells = checkWin(row, col, player);
+      if (winCells) {
+        gameOver = true;
+        renderBoard(winCells);
+        handleGameEnd(player, winCells);
+        isAnimating = false;
+        return;
+      }
+
+      // Verifica empate
+      if (isBoardFull()) {
+        gameOver = true;
+        handleGameEnd(null);
+        isAnimating = false;
+        return;
+      }
+
+      // Próximo jogador
+      currentPlayer = player === P1 ? P2 : P1;
+      isAnimating = false;
+      updateTurnIndicator();
+      renderBoard();
+
+      // Se próximo é IA, dispara pensamento
+      if (!gameOver && AI_PLAYERS[gameMode].includes(currentPlayer)) {
+        await runAITurn();
+      }
+    }
+
+    /** Turno da IA Grok */
+    async function runAITurn() {
+      if (gameOver) return;
+
+      updateTurnIndicator();
+      const col = await grokThink(currentPlayer);
+
+      if (!isValidMove(col)) {
+        // Fallback: primeira coluna válida
+        const fallback = getValidColumns()[0];
+        if (fallback !== undefined) await playMove(fallback, currentPlayer);
+        return;
+      }
+
+      await playMove(col, currentPlayer);
+    }
+
+    /** Trata fim de jogo: placar + overlay */
+    function handleGameEnd(winner, winCells) {
+      const names = PLAYER_NAMES[gameMode];
+
+      if (winner === null) {
+        scores.draw++;
+        document.getElementById('overlayIcon').textContent = '🤝';
+        document.getElementById('overlayTitle').textContent = 'Empate!';
+        document.getElementById('overlayMessage').textContent =
+          'O tabuleiro encheu sem vencedor. Que partida equilibrada!';
+      } else {
+        if (winner === P1) scores.p1++;
+        else scores.p2++;
+
+        const winnerName = winner === P1 ? names.p1 : names.p2;
+        document.getElementById('overlayIcon').textContent = '🏆';
+        document.getElementById('overlayTitle').textContent = `${winnerName} venceu!`;
+        document.getElementById('overlayMessage').textContent =
+          `4 em linha conectados! Parabéns, ${winnerName}!`;
+      }
+
+      saveScores();
+      updateScoreDisplay();
+      gameOverlay.classList.add('visible');
+    }
+
+    /** Inicia nova partida no modo selecionado */
+    function startGame(mode) {
+      gameMode = mode;
+      board = createEmptyBoard();
+      currentPlayer = P1;
+      gameOver = false;
+      isAnimating = false;
+      aiThinking = false;
+
+      // UI
+      menuScreen.classList.remove('active');
+      gameScreen.classList.add('active');
+      gameOverlay.classList.remove('visible');
+
+      modeTag.textContent = MODE_LABELS[mode];
+      document.getElementById('p1Label').textContent = PLAYER_NAMES[mode].p1;
+      document.getElementById('p2Label').textContent = PLAYER_NAMES[mode].p2;
+
+      buildBoardDOM();
+      renderBoard();
+      updateTurnIndicator();
+      updateScoreDisplay();
+
+      // Painel de raciocínio: mensagem inicial conforme modo
+      clearThoughts();
+      if (mode === 'pvp') {
+        thinkingBody.innerHTML =
+          '<p class="thought-idle">Modo local — sem IA. Dois jogadores alternam jogadas no mesmo dispositivo.</p>';
+        thinkingStatus.textContent = 'Inativo';
+      } else {
+        thinkingBody.innerHTML =
+          '<p class="thought-idle">Aguardando a vez do Agente Grok para exibir o raciocínio...</p>';
+        thinkingStatus.textContent = 'Aguardando';
+      }
+
+      // Se modo Grok vs Grok ou Grok joga primeiro (não neste caso — P1 humano em pvg)
+      if (mode === 'gvg') {
+        setTimeout(() => runAITurn(), 800);
+      }
+    }
+
+    /** Reinicia partida mantendo modo e placar */
+    function rematch() {
+      startGame(gameMode);
+    }
+
+    /* ============================================================
+       EVENT LISTENERS
+       ============================================================ */
+
+    // Botões do menu
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.addEventListener('click', () => startGame(btn.dataset.mode));
+    });
+
+    // Voltar ao menu
+    document.getElementById('btnBack').addEventListener('click', () => {
+      gameScreen.classList.remove('active');
+      menuScreen.classList.add('active');
+      gameOverlay.classList.remove('visible');
+    });
+
+    // Overlay: revanche e menu
+    document.getElementById('btnRematch').addEventListener('click', rematch);
+    document.getElementById('btnMenu').addEventListener('click', () => {
+      gameOverlay.classList.remove('visible');
+      gameScreen.classList.remove('active');
+      menuScreen.classList.add('active');
+    });
+
+    // Inicialização
+    loadScores();
+  </script>
+</body>
+</html>

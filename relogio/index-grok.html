@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Quantum Clock</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+        body {
+            background: radial-gradient(circle at center, #070b14 0%, #010204 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            font-family: system-ui, sans-serif;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+            z-index: 10;
+        }
+        h1 {
+            font-size: clamp(1.6rem, 5vw, 2.4rem);
+            font-weight: 300;
+            letter-spacing: 0.4em;
+            text-transform: uppercase;
+            background: linear-gradient(90deg, #67e8f9, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .canvas-container {
+            width: 100%;
+            max-width: 560px;
+            aspect-ratio: 1/1;
+        }
+        canvas { width: 100%; height: 100%; display: block; }
+        .controls {
+            margin-top: 25px;
+            background: rgba(15,23,42,0.8);
+            padding: 14px 32px;
+            border-radius: 9999px;
+            display: flex;
+            gap: 24px;
+            align-items: center;
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(148,163,184,0.15);
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>QUANTUM CLOCK</h1>
+</header>
+
+<div class="canvas-container">
+    <canvas id="c"></canvas>
+</div>
+
+<div class="controls">
+    <label>Pulsar <input type="checkbox" id="p" checked></label>
+    <label>Tema 
+        <select id="t">
+            <option value="neon">Neon</option>
+            <option value="cyber">Cyberpunk</option>
+            <option value="stark">Minimal</option>
+        </select>
+    </label>
+</div>
+
+<script>
+// =============== QUANTUM CLOCK - HIGH PERFORMANCE ===============
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H, cx, cy, radius, dpr;
+const mouse = {x:0, y:0, active:false};
+let pulseEnabled = true;
+let currentTheme = 'neon';
+
+const themes = {
+    neon:  { dial:'#67e8f9', h:'#c4b5fd', m:'#67e8f9', s:'#f472b6', glow:'#67e8f9' },
+    cyber: { dial:'#fde047', h:'#f472b6', m:'#fde047', s:'#22d3ee', glow:'#f472b6' },
+    stark: { dial:'#e2e8f0', h:'#94a3b8', m:'#e2e8f0', s:'#cbd5e1', glow:'#e2e8f0' }
+};
+
+class Particle {
+    constructor(x, y, size=1.6) {
+        this.ox = this.x = x;
+        this.oy = this.y = y;
+        this.vx = this.vy = 0;
+        this.size = size;
+    }
+    update(tx, ty) {
+        this.ox = tx; this.oy = ty;
+        this.vx += (tx - this.x) * 0.082;
+        this.vy += (ty - this.y) * 0.082;
+
+        if (mouse.active) {
+            const dx = this.x - mouse.x;
+            const dy = this.y - mouse.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 165) {
+                const force = (165 - dist) / 165 * 7;
+                const angle = Math.atan2(dy, dx);
+                this.vx += Math.cos(angle) * force;
+                this.vy += Math.sin(angle) * force * 0.85;
+            }
+        }
+        this.vx *= 0.79;
+        this.vy *= 0.79;
+        this.x += this.vx;
+        this.y += this.vy;
+    }
+    draw(color) {
+        ctx.fillStyle = color;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+}
+
+// Pools
+const dial = [], numbers = [], hHand = [], mHand = [], sHand = [], stars = [];
+
+// Resize High-DPI
+function resize() {
+    dpr = window.devicePixelRatio || 1;
+    const size = Math.min(window.innerWidth, window.innerHeight) * 0.92;
+    canvas.width = W = size * dpr;
+    canvas.height = H = size * dpr;
+    ctx.scale(dpr, dpr);
+    cx = cy = size / 2;
+    radius = size * 0.39;
+}
+window.addEventListener('resize', resize);
+
+// Pointer
+canvas.addEventListener('mousemove', e => { mouse.x = e.offsetX; mouse.y = e.offsetY; mouse.active = true; });
+canvas.addEventListener('touchmove', e => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.touches[0].clientX - rect.left;
+    mouse.y = e.touches[0].clientY - rect.top;
+    mouse.active = true;
+    e.preventDefault();
+}, {passive:false});
+canvas.addEventListener('mouseleave', () => mouse.active = false);
+canvas.addEventListener('touchend', () => mouse.active = false);
+
+// Init
+function init() {
+    dial.length = numbers.length = 0;
+    for (let i = 0; i < 240; i++) {
+        const a = i/240 * Math.PI*2;
+        dial.push(new Particle(cx + Math.cos(a)*radius, cy + Math.sin(a)*radius, 1.55));
+    }
+    for (let i = 1; i <= 12; i++) {
+        const a = (i/12)*Math.PI*2 - Math.PI/2;
+        numbers.push(new Particle(cx + Math.cos(a)*radius*0.78, cy + Math.sin(a)*radius*0.78, 2.9));
+    }
+    for (let i = 0; i < 35; i++) hHand.push(new Particle(0,0,2.5));
+    for (let i = 0; i < 55; i++) mHand.push(new Particle(0,0,2.0));
+    for (let i = 0; i < 72; i++) sHand.push(new Particle(0,0,1.3));
+
+    for (let i = 0; i < 800; i++) {
+        stars.push({x:Math.random()*W, y:Math.random()*H, s:Math.random()*1.6+0.5, vy:Math.random()*0.35+0.1});
+    }
+}
+
+// Animate
+function animate() {
+    ctx.fillStyle = 'rgba(2,3,6,0.19)';
+    ctx.fillRect(0,0,W,H);
+
+    const now = new Date();
+    const s = now.getSeconds() + now.getMilliseconds()/1000;
+    const m = now.getMinutes() + s/60;
+    const h = (now.getHours()%12) + m/60;
+
+    const pulse = pulseEnabled ? 1 + Math.sin(now.getMilliseconds()/160)*0.022 : 1;
+    const t = themes[currentTheme];
+
+    // Stars
+    ctx.fillStyle = '#e0f2fe';
+    stars.forEach(st => {
+        st.y -= st.vy;
+        if (st.y < 0) st.y = H;
+        ctx.globalAlpha = 0.55;
+        ctx.fillRect(st.x, st.y, st.s, st.s);
+    });
+    ctx.globalAlpha = 1;
+
+    // Dial
+    dial.forEach((p,i) => {
+        const a = i/dial.length * Math.PI*2;
+        p.update(cx + Math.cos(a)*radius*pulse, cy + Math.sin(a)*radius*pulse);
+        p.draw(t.dial);
+    });
+
+    // Numbers
+    numbers.forEach(p => { p.update(p.ox, p.oy); p.draw(t.dial); });
+
+    // Hands with glow
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = t.glow;
+
+    const ah = (h/12)*Math.PI*2 - Math.PI/2;
+    hHand.forEach((p,i) => {
+        const len = (i/hHand.length) * radius * 0.52;
+        p.update(cx + Math.cos(ah)*len, cy + Math.sin(ah)*len);
+        p.draw(t.h);
+    });
+
+    const am = (m/60)*Math.PI*2 - Math.PI/2;
+    mHand.forEach((p,i) => {
+        const len = (i/mHand.length) * radius * 0.76;
+        p.update(cx + Math.cos(am)*len, cy + Math.sin(am)*len);
+        p.draw(t.m);
+    });
+
+    const as = (s/60)*Math.PI*2 - Math.PI/2;
+    sHand.forEach((p,i) => {
+        const len = (i/sHand.length) * radius * 0.89;
+        p.update(cx + Math.cos(as)*len, cy + Math.sin(as)*len);
+        p.draw(t.s);
+    });
+
+    ctx.shadowBlur = 0;
+
+    // Center
+    ctx.fillStyle = '#e0f2fe';
+    ctx.shadowBlur = 35;
+    ctx.shadowColor = t.glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 11, 0, Math.PI*2);
+    ctx.fill();
+
+    requestAnimationFrame(animate);
+}
+
+document.getElementById('p').addEventListener('change', e => pulseEnabled = e.target.checked);
+document.getElementById('t').addEventListener('change', e => currentTheme = e.target.value);
+
+resize();
+init();
+animate();
+</script>
+</body>
+</html>

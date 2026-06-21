@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Reversi — Agente Grok Pensante</title>
+  <style>
+    /* ============================================================
+       Reversi/Othello com Agente Grok — Variáveis e reset
+       ============================================================ */
+    :root {
+      --bg: #070b14;
+      --bg-panel: #0f1629;
+      --bg-card: #141d35;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8edf7;
+      --text-muted: #8b9ab8;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.35);
+      --grok: #22d3ee;
+      --grok-glow: rgba(34, 211, 238, 0.3);
+      --player1: #1a1a1a;
+      --player1-face: radial-gradient(circle at 35% 30%, #4b5563, #111827, #000);
+      --player1-glow: rgba(0, 0, 0, 0.6);
+      --player2: #f8fafc;
+      --player2-face: radial-gradient(circle at 35% 30%, #ffffff, #e2e8f0, #cbd5e1);
+      --player2-glow: rgba(248, 250, 252, 0.45);
+      --board: #0d5c38;
+      --board-light: #117a4a;
+      --board-dark: #094d2e;
+      --board-grid: rgba(0, 0, 0, 0.18);
+      --valid-hint: rgba(34, 211, 238, 0.35);
+      --win: #a78bfa;
+      --radius: 18px;
+      --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      background-image:
+        radial-gradient(ellipse at 20% 0%, rgba(34, 211, 238, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 100%, rgba(16, 185, 129, 0.06) 0%, transparent 50%);
+      color: var(--text);
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    /* ===== Layout principal ===== */
+    .app {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1.25rem 1rem 2rem;
+      animation: fadeIn 0.5s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ===== Cabeçalho ===== */
+    header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .logo {
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--grok), var(--accent), #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      margin-top: 0.3rem;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.75rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.85rem;
+      transition: color var(--transition);
+    }
+
+    .back-link:hover { color: var(--grok); }
+
+    /* ===== Telas (menu / jogo) ===== */
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    /* ===== Menu ===== */
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .menu-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      text-align: center;
+      transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .menu-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(34, 211, 238, 0.25);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .menu-card.featured {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: linear-gradient(145deg, #0f1f2e, var(--bg-card));
+    }
+
+    .menu-icon { font-size: 2.8rem; margin-bottom: 0.75rem; }
+
+    .menu-card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .menu-card p {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-bottom: 1.25rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.5rem;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: var(--transition);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      width: 100%;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn-grok {
+      background: linear-gradient(135deg, var(--grok), #0891b2);
+      color: #fff;
+      box-shadow: 0 4px 20px var(--grok-glow);
+    }
+
+    .btn-grok:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 28px var(--grok-glow);
+    }
+
+    .btn-secondary {
+      background: var(--bg-panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      border-color: var(--grok);
+      color: var(--grok);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      width: auto;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.85rem;
+    }
+
+    /* ===== Área de jogo ===== */
+    .game-layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    .game-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    /* ===== Barra de status ===== */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.85rem 1.25rem;
+    }
+
+    .turn-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .turn-disc {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      box-shadow: inset 0 -3px 6px rgba(0,0,0,0.3), 0 2px 6px rgba(0,0,0,0.25);
+      transition: transform 0.4s ease;
+      border: 2px solid rgba(255,255,255,0.08);
+    }
+
+    .turn-disc.p1 { background: var(--player1-face); }
+    .turn-disc.p2 { background: var(--player2-face); }
+    .turn-disc.thinking { animation: pulse 1s ease infinite; }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--grok-glow); }
+      50%      { transform: scale(1.08); box-shadow: 0 0 16px 4px var(--grok-glow); }
+    }
+
+    .mode-tag {
+      font-size: 0.75rem;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      color: var(--grok);
+      border: 1px solid rgba(34, 211, 238, 0.2);
+    }
+
+    /* ===== Placar de partidas ===== */
+    .scoreboard {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .score-item {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: var(--bg-panel);
+      border-radius: 10px;
+      padding: 0.4rem 0.75rem;
+      font-size: 0.82rem;
+    }
+
+    .score-disc {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    .score-disc.p1 { background: var(--player1-face); }
+    .score-disc.p2 { background: var(--player2-face); }
+    .score-num { font-weight: 700; font-size: 1rem; }
+
+    /* ===== Contador de peças no tabuleiro ===== */
+    .piece-counter {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.5rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.75rem 1.25rem;
+    }
+
+    .counter-side {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: opacity var(--transition), transform var(--transition);
+    }
+
+    .counter-side.leading {
+      color: var(--grok);
+      transform: scale(1.05);
+    }
+
+    .counter-side .big-num {
+      font-size: 1.6rem;
+      font-weight: 800;
+      min-width: 2ch;
+      text-align: center;
+    }
+
+    .counter-vs {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .counter-disc {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.1);
+      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.25);
+    }
+
+    .counter-disc.p1 { background: var(--player1-face); }
+    .counter-disc.p2 { background: var(--player2-face); }
+
+    /* ===== Tabuleiro Reversi 8×8 ===== */
+    .board-wrapper {
+      position: relative;
+      background: linear-gradient(145deg, var(--board-light), var(--board) 50%, var(--board-dark));
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.45),
+        inset 0 2px 0 rgba(255,255,255,0.08);
+      border: 2px solid rgba(16, 185, 129, 0.35);
+      max-width: min(100%, 520px);
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 3px;
+      background: var(--board-grid);
+      border-radius: 8px;
+      overflow: hidden;
+      aspect-ratio: 1;
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      background: linear-gradient(145deg, #127a4c, #0b5e3a);
+      position: relative;
+      cursor: default;
+      transition: background var(--transition);
+    }
+
+    .cell.valid {
+      cursor: pointer;
+    }
+
+    .cell.valid:hover {
+      background: linear-gradient(145deg, #15965c, #0d6b42);
+    }
+
+    .cell.valid::after {
+      content: '';
+      position: absolute;
+      inset: 35%;
+      border-radius: 50%;
+      background: var(--valid-hint);
+      opacity: 0.55;
+      pointer-events: none;
+      transition: opacity var(--transition), transform var(--transition);
+    }
+
+    .cell.valid:hover::after {
+      opacity: 0.9;
+      transform: scale(1.15);
+    }
+
+    /* Marcadores de canto (referência visual) */
+    .cell.corner-ref::before {
+      content: '';
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.2);
+      pointer-events: none;
+    }
+
+    .cell.corner-ref[data-row="0"][data-col="0"]::before { top: 4px; left: 4px; }
+    .cell.corner-ref[data-row="0"][data-col="7"]::before { top: 4px; right: 4px; }
+    .cell.corner-ref[data-row="7"][data-col="0"]::before { bottom: 4px; left: 4px; }
+    .cell.corner-ref[data-row="7"][data-col="7"]::before { bottom: 4px; right: 4px; }
+
+    /* Peças com animação de flip 3D */
+    .disc-wrap {
+      position: absolute;
+      inset: 6%;
+      perspective: 400px;
+      pointer-events: none;
+    }
+
+    .disc {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+    }
+
+    .disc-face {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      backface-visibility: hidden;
+      box-shadow: inset 0 -4px 8px rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    .disc-face.front { background: var(--player1-face); }
+    .disc-face.back  { background: var(--player2-face); transform: rotateY(180deg); }
+
+    .disc.p1 { transform: rotateY(0deg); }
+    .disc.p2 { transform: rotateY(180deg); }
+
+    .disc.flipping {
+      transition-duration: 0.6s;
+    }
+
+    .disc.win {
+      animation: winGlow 1.2s ease infinite;
+    }
+
+    @keyframes winGlow {
+      0%, 100% { box-shadow: 0 0 12px 4px var(--win); }
+      50%      { box-shadow: 0 0 24px 8px var(--win); }
+    }
+
+    /* Peça recém-colocada — entrada suave */
+    .disc.placed {
+      animation: placeDisc 0.35s cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+
+    @keyframes placeDisc {
+      0%   { transform: scale(0) rotateY(var(--start-rot, 0deg)); }
+      70%  { transform: scale(1.08) rotateY(var(--start-rot, 0deg)); }
+      100% { transform: scale(1) rotateY(var(--end-rot, 0deg)); }
+    }
+
+    /* ===== Painel de raciocínio Grok ===== */
+    .thinking-panel {
+      background: var(--bg-card);
+      border: 1px solid rgba(34, 211, 238, 0.2);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100dvh - 4rem);
+      position: sticky;
+      top: 1rem;
+      overflow: hidden;
+    }
+
+    .thinking-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(34,211,238,0.08), rgba(16,185,129,0.05));
+    }
+
+    .grok-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--grok), var(--accent));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      box-shadow: 0 0 16px var(--grok-glow);
+    }
+
+    .thinking-header h3 {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .thinking-header span {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .thinking-status {
+      margin-left: auto;
+      font-size: 0.72rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent);
+    }
+
+    .thinking-status.active {
+      background: rgba(34, 211, 238, 0.15);
+      color: var(--grok);
+      animation: blink 1.5s ease infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0.5; }
+    }
+
+    .thinking-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      min-height: 280px;
+      max-height: 480px;
+      scroll-behavior: smooth;
+    }
+
+    .thought {
+      padding: 0.7rem 0.9rem;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      border-left: 3px solid transparent;
+      animation: thoughtIn 0.35s ease;
+      opacity: 0;
+      animation-fill-mode: forwards;
+    }
+
+    @keyframes thoughtIn {
+      from { opacity: 0; transform: translateX(-8px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .thought.scan     { background: rgba(59,130,246,0.1);  border-color: #3b82f6; }
+    .thought.threat   { background: rgba(239,68,68,0.1);   border-color: #ef4444; }
+    .thought.attack   { background: rgba(251,191,36,0.1); border-color: #fbbf24; }
+    .thought.eval     { background: rgba(139,92,246,0.1); border-color: #8b5cf6; }
+    .thought.strategy { background: rgba(16,185,129,0.1);  border-color: var(--accent); }
+    .thought.decision { background: rgba(34,211,238,0.15);  border-color: var(--grok); font-weight: 600; }
+
+    .thought-label {
+      font-weight: 700;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.25rem;
+      opacity: 0.85;
+    }
+
+    .thought-idle {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      text-align: center;
+      padding: 2rem 1rem;
+      line-height: 1.6;
+    }
+
+    /* ===== Overlay de fim de jogo ===== */
+    .game-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 11, 20, 0.75);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 1rem;
+    }
+
+    .game-overlay.visible {
+      display: flex;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .overlay-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 2rem;
+      text-align: center;
+      max-width: 400px;
+      width: 100%;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+    }
+
+    .overlay-icon { font-size: 3.5rem; margin-bottom: 0.75rem; }
+
+    .overlay-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .overlay-card p {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+      font-size: 0.92rem;
+      line-height: 1.5;
+    }
+
+    .overlay-score {
+      display: flex;
+      justify-content: center;
+      gap: 2rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .overlay-score-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .overlay-score-item .num {
+      font-size: 2rem;
+      font-weight: 800;
+    }
+
+    .overlay-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    /* ===== Responsivo ===== */
+    @media (max-width: 900px) {
+      .game-layout { grid-template-columns: 1fr; }
+      .thinking-panel { position: static; max-height: none; }
+      .thinking-body { max-height: 320px; }
+    }
+
+    @media (max-width: 480px) {
+      .board-grid { gap: 2px; }
+      .board-wrapper { padding: 8px; }
+      .piece-counter { gap: 0.75rem; }
+      .counter-side .big-num { font-size: 1.3rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app">
+    <header>
+      <h1 class="logo">⚫ Reversi — Agente Grok</h1>
+      <p class="subtitle">Othello 8×8 com IA pensante · Cantos, mobilidade e estabilidade</p>
+      <a class="back-link" href="../index.html">← Voltar ao Arcade Hub</a>
+    </header>
+
+    <!-- ===== TELA: Menu de modos ===== -->
+    <section class="screen active" id="menuScreen">
+      <div class="menu-grid">
+        <article class="menu-card featured">
+          <div class="menu-icon">🧠</div>
+          <h2>Jogador vs Grok</h2>
+          <p>Você (pretas) contra o Agente Grok (brancas). Acompanhe cada passo do raciocínio da IA!</p>
+          <button class="btn btn-grok" data-mode="pvg">▶ Desafiar o Grok</button>
+        </article>
+        <article class="menu-card">
+          <div class="menu-icon">🤖</div>
+          <h2>Grok vs Grok</h2>
+          <p>Dois agentes Grok duelam! Observe estratégias de cantos, bordas e controle de mobilidade.</p>
+          <button class="btn btn-grok" data-mode="gvg">▶ Assistir Duelo IA</button>
+        </article>
+        <article class="menu-card">
+          <div class="menu-icon">👥</div>
+          <h2>Jogador vs Jogador</h2>
+          <p>Modo local para dois humanos no mesmo dispositivo. Sem IA — pura diversão!</p>
+          <button class="btn btn-secondary" data-mode="pvp">▶ Jogar a Dois</button>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===== TELA: Jogo ===== -->
+    <section class="screen" id="gameScreen">
+      <div class="game-layout">
+        <div class="game-main">
+          <div class="status-bar">
+            <div class="turn-indicator">
+              <div class="turn-disc p1" id="turnDisc"></div>
+              <span id="turnText">Vez das Pretas</span>
+            </div>
+            <span class="mode-tag" id="modeTag">Modo</span>
+            <div class="scoreboard">
+              <div class="score-item">
+                <span class="score-disc p1"></span>
+                <span id="p1Label">P1</span>
+                <span class="score-num" id="scoreP1">0</span>
+              </div>
+              <div class="score-item">
+                <span>🤝</span>
+                <span class="score-num" id="scoreDraw">0</span>
+              </div>
+              <div class="score-item">
+                <span class="score-disc p2"></span>
+                <span id="p2Label">P2</span>
+                <span class="score-num" id="scoreP2">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="piece-counter">
+            <div class="counter-side" id="counterP1">
+              <span class="counter-disc p1"></span>
+              <span id="countP1Name">Pretas</span>
+              <span class="big-num" id="countP1">2</span>
+            </div>
+            <span class="counter-vs">VS</span>
+            <div class="counter-side" id="counterP2">
+              <span class="counter-disc p2"></span>
+              <span id="countP2Name">Brancas</span>
+              <span class="big-num" id="countP2">2</span>
+            </div>
+          </div>
+
+          <div class="board-wrapper" id="boardWrapper">
+            <div class="board-grid" id="boardGrid"></div>
+          </div>
+
+          <button class="btn btn-ghost" id="btnBack">← Voltar ao menu</button>
+        </div>
+
+        <aside class="thinking-panel" id="thinkingPanel">
+          <div class="thinking-header">
+            <div class="grok-avatar">🤖</div>
+            <div>
+              <h3>Agente Grok</h3>
+              <span id="grokAgentName">Raciocínio em tempo real</span>
+            </div>
+            <span class="thinking-status" id="thinkingStatus">Aguardando</span>
+          </div>
+          <div class="thinking-body" id="thinkingBody">
+            <p class="thought-idle">O painel mostrará o processo de pensamento do Agente Grok quando for a vez da IA jogar.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </div>
+
+  <div class="game-overlay" id="gameOverlay">
+    <div class="overlay-card">
+      <div class="overlay-icon" id="overlayIcon">🏆</div>
+      <h2 id="overlayTitle">Vitória!</h2>
+      <p id="overlayMessage">Alguém dominou o tabuleiro!</p>
+      <div class="overlay-score">
+        <div class="overlay-score-item">
+          <span class="counter-disc p1"></span>
+          <span class="num" id="overlayP1">0</span>
+          <span id="overlayP1Name">Pretas</span>
+        </div>
+        <div class="overlay-score-item">
+          <span class="counter-disc p2"></span>
+          <span class="num" id="overlayP2">0</span>
+          <span id="overlayP2Name">Brancas</span>
+        </div>
+      </div>
+      <div class="overlay-actions">
+        <button class="btn btn-grok" id="btnRematch">🔄 Revanche</button>
+        <button class="btn btn-secondary" id="btnMenu">🏠 Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       REVERSI / OTHELLO — AGENTE GROK PENSANTE
+       Lógica completa: tabuleiro 8×8, flip de peças, IA minimax
+       com poda alfa-beta, painel de raciocínio visível, animações
+       de flip, placar e modos de jogo.
+       ============================================================ */
+
+    // ----- Constantes do tabuleiro -----
+    const SIZE = 8;
+    const EMPTY = 0;
+    const P1 = 1;  // Pretas (jogam primeiro)
+    const P2 = 2;  // Brancas
+
+    // Coordenadas dos 4 cantos — posições mais valiosas no Reversi
+    const CORNERS = [[0,0], [0,7], [7,0], [7,7]];
+
+    // Casas X (diagonal dos cantos) — geralmente perigosas no início
+    const X_SQUARES = [[1,1], [1,6], [6,1], [6,6]];
+
+    // Casas C (adjacentes aos cantos) — arriscadas antes de garantir o canto
+    const C_SQUARES = [[0,1],[1,0],[0,6],[1,7],[6,0],[7,1],[6,7],[7,6]];
+
+    // 8 direções para captura e estabilidade
+    const DIRECTIONS = [
+      [-1,-1], [-1,0], [-1,1],
+      [ 0,-1],          [ 0,1],
+      [ 1,-1], [ 1,0], [ 1,1]
+    ];
+
+    // Pesos heurísticos para avaliação posicional
+    const WEIGHTS = {
+      corner: 120,
+      edge: 8,
+      xSquare: -35,
+      cSquare: -15,
+      mobility: 12,
+      stability: 18,
+      piece: 1
+    };
+
+    const SCORE_WIN  = 100000;
+    const SCORE_LOSE = -100000;
+
+    // ----- Estado global -----
+    let board = [];
+    let currentPlayer = P1;
+    let gameMode = 'pvp';
+    let gameOver = false;
+    let isAnimating = false;
+    let aiThinking = false;
+    let scores = { p1: 0, p2: 0, draw: 0 };
+    let passMessageShown = false;
+
+    const AI_PLAYERS = {
+      pvp: [],
+      pvg: [P2],
+      gvg: [P1, P2]
+    };
+
+    const MODE_LABELS = {
+      pvp: '👥 Jogador vs Jogador',
+      pvg: '🧠 Jogador vs Grok',
+      gvg: '🤖 Grok vs Grok'
+    };
+
+    const PLAYER_NAMES = {
+      pvp: { p1: 'Jogador 1 (⚫)', p2: 'Jogador 2 (⚪)' },
+      pvg: { p1: 'Você (⚫)', p2: 'Grok (⚪)' },
+      gvg: { p1: 'Grok Alpha (⚫)', p2: 'Grok Beta (⚪)' }
+    };
+
+    const PIECE_LABELS = {
+      pvp: { p1: 'Jogador 1', p2: 'Jogador 2' },
+      pvg: { p1: 'Pretas', p2: 'Brancas' },
+      gvg: { p1: 'Grok α', p2: 'Grok β' }
+    };
+
+    // ----- Referências DOM -----
+    const menuScreen     = document.getElementById('menuScreen');
+    const gameScreen     = document.getElementById('gameScreen');
+    const boardGrid      = document.getElementById('boardGrid');
+    const turnDisc       = document.getElementById('turnDisc');
+    const turnText       = document.getElementById('turnText');
+    const modeTag        = document.getElementById('modeTag');
+    const thinkingBody   = document.getElementById('thinkingBody');
+    const thinkingStatus = document.getElementById('thinkingStatus');
+    const grokAgentName  = document.getElementById('grokAgentName');
+    const gameOverlay    = document.getElementById('gameOverlay');
+
+    /* ============================================================
+       PLACAR (localStorage)
+       ============================================================ */
+
+    function loadScores() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('reversi-grok-scores') || '{}');
+        scores = { p1: saved.p1 || 0, p2: saved.p2 || 0, draw: saved.draw || 0 };
+      } catch { scores = { p1: 0, p2: 0, draw: 0 }; }
+    }
+
+    function saveScores() {
+      localStorage.setItem('reversi-grok-scores', JSON.stringify(scores));
+    }
+
+    function updateScoreDisplay() {
+      document.getElementById('scoreP1').textContent = scores.p1;
+      document.getElementById('scoreP2').textContent = scores.p2;
+      document.getElementById('scoreDraw').textContent = scores.draw;
+    }
+
+    /* ============================================================
+       TABULEIRO — criação, jogadas válidas e capturas
+       ============================================================ */
+
+    /** Cria tabuleiro inicial padrão do Othello */
+    function createInitialBoard() {
+      const b = Array.from({ length: SIZE }, () => Array(SIZE).fill(EMPTY));
+      b[3][3] = P2;
+      b[3][4] = P1;
+      b[4][3] = P1;
+      b[4][4] = P2;
+      return b;
+    }
+
+    /** Verifica se coordenada está dentro do tabuleiro */
+    function inBounds(r, c) {
+      return r >= 0 && r < SIZE && c >= 0 && c < SIZE;
+    }
+
+    /** Retorna peças capturáveis numa direção, ou vazio se inválido */
+    function getFlipsInDirection(b, r, c, dr, dc, player) {
+      const opponent = player === P1 ? P2 : P1;
+      const flips = [];
+      let nr = r + dr, nc = c + dc;
+
+      while (inBounds(nr, nc) && b[nr][nc] === opponent) {
+        flips.push([nr, nc]);
+        nr += dr;
+        nc += dc;
+      }
+
+      if (flips.length > 0 && inBounds(nr, nc) && b[nr][nc] === player) {
+        return flips;
+      }
+      return [];
+    }
+
+    /** Lista todas as peças que seriam viradas com a jogada */
+    function getFlipsForMove(b, r, c, player) {
+      if (!inBounds(r, c) || b[r][c] !== EMPTY) return [];
+
+      const allFlips = [];
+      for (const [dr, dc] of DIRECTIONS) {
+        allFlips.push(...getFlipsInDirection(b, r, c, dr, dc, player));
+      }
+      return allFlips;
+    }
+
+    /** Verifica se jogada é legal */
+    function isValidMove(b, r, c, player) {
+      return getFlipsForMove(b, r, c, player).length > 0;
+    }
+
+    /** Retorna lista de jogadas válidas como [row, col] */
+    function getValidMoves(b, player) {
+      const moves = [];
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (isValidMove(b, r, c, player)) moves.push([r, c]);
+        }
+      }
+      return moves;
+    }
+
+    /** Aplica jogada na matriz e retorna peças viradas */
+    function applyMove(b, r, c, player) {
+      const flips = getFlipsForMove(b, r, c, player);
+      if (flips.length === 0) return [];
+
+      b[r][c] = player;
+      for (const [fr, fc] of flips) {
+        b[fr][fc] = player;
+      }
+      return flips;
+    }
+
+    /** Conta peças de cada jogador */
+    function countPieces(b = board) {
+      let p1 = 0, p2 = 0;
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (b[r][c] === P1) p1++;
+          else if (b[r][c] === P2) p2++;
+        }
+      }
+      return { p1, p2 };
+    }
+
+    /** Converte coordenadas para notação Othello (ex: e4) */
+    function coordLabel(r, c) {
+      return String.fromCharCode(97 + c) + (r + 1);
+    }
+
+    /* ============================================================
+       ESTABILIDADE — peças que não podem ser viradas
+       ============================================================ */
+
+    /** Verifica se uma peça é estável (não pode ser capturada) */
+    function isStableDisc(b, r, c, player) {
+      if (b[r][c] !== player) return false;
+
+      // Cantos são sempre estáveis
+      if (CORNERS.some(([cr, cc]) => cr === r && cc === c)) return true;
+
+      // Borda com cadeia contínua até um canto do mesmo jogador
+      if (r === 0 || r === SIZE - 1 || c === 0 || c === SIZE - 1) {
+        return isStableEdge(b, r, c, player);
+      }
+      return false;
+    }
+
+    /** Verifica estabilidade em bordas conectadas a cantos */
+    function isStableEdge(b, r, c, player) {
+      if (r !== 0 && r !== SIZE - 1 && c !== 0 && c !== SIZE - 1) return false;
+
+      const checks = [];
+
+      if (r === 0) {
+        checks.push(walkEdge(b, r, c, player, 0, -1, 0, 0));
+        checks.push(walkEdge(b, r, c, player, 0, 1, 0, SIZE - 1));
+      }
+      if (r === SIZE - 1) {
+        checks.push(walkEdge(b, r, c, player, SIZE - 1, -1, SIZE - 1, 0));
+        checks.push(walkEdge(b, r, c, player, SIZE - 1, 1, SIZE - 1, SIZE - 1));
+      }
+      if (c === 0) {
+        checks.push(walkEdge(b, r, c, player, -1, 0, 0, 0));
+        checks.push(walkEdge(b, r, c, player, 1, 0, SIZE - 1, 0));
+      }
+      if (c === SIZE - 1) {
+        checks.push(walkEdge(b, r, c, player, -1, SIZE - 1, 0, SIZE - 1));
+        checks.push(walkEdge(b, r, c, player, 1, SIZE - 1, SIZE - 1, SIZE - 1));
+      }
+
+      return checks.some(Boolean);
+    }
+
+    /** Percorre borda até canto verificando cadeia contínua */
+    function walkEdge(b, r, c, player, dr, fixedC, cornerR, cornerC) {
+      if (b[cornerR][cornerC] !== player) return false;
+
+      let nr = r + dr;
+      const nc = fixedC >= 0 ? fixedC : c;
+
+      while (inBounds(nr, nc)) {
+        if (b[nr][nc] !== player) return false;
+        if (nr === cornerR && nc === cornerC) return true;
+        nr += dr;
+      }
+      return false;
+    }
+
+    /** Conta discos estáveis de cada jogador */
+    function countStableDiscs(b, player) {
+      let count = 0;
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (b[r][c] === player && isStableDisc(b, r, c, player)) count++;
+        }
+      }
+      return count;
+    }
+
+    /* ============================================================
+       DOM — construção e renderização do tabuleiro
+       ============================================================ */
+
+    /** Cria células do tabuleiro 8×8 */
+    function buildBoardDOM() {
+      boardGrid.innerHTML = '';
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          cell.dataset.row = r;
+          cell.dataset.col = c;
+
+          if (CORNERS.some(([cr, cc]) => cr === r && cc === c)) {
+            cell.classList.add('corner-ref');
+          }
+
+          cell.addEventListener('click', () => handleCellClick(r, c));
+          boardGrid.appendChild(cell);
+        }
+      }
+    }
+
+    /** Cria elemento DOM de uma peça com faces 3D */
+    function createDiscElement(player, extraClass = '') {
+      const wrap = document.createElement('div');
+      wrap.className = 'disc-wrap';
+
+      const disc = document.createElement('div');
+      disc.className = `disc p${player} ${extraClass}`.trim();
+
+      const front = document.createElement('div');
+      front.className = 'disc-face front';
+      const back = document.createElement('div');
+      back.className = 'disc-face back';
+
+      disc.appendChild(front);
+      disc.appendChild(back);
+      wrap.appendChild(disc);
+      return wrap;
+    }
+
+    /** Renderiza tabuleiro completo */
+    function renderBoard(highlightValid = true) {
+      const validMoves = highlightValid && !gameOver && !isAnimating && !aiThinking
+        ? getValidMoves(board, currentPlayer)
+        : [];
+
+      const isHumanTurn = !gameOver && !isAnimating && !aiThinking &&
+        !AI_PLAYERS[gameMode].includes(currentPlayer);
+
+      const cells = boardGrid.querySelectorAll('.cell');
+      cells.forEach(cell => {
+        const r = +cell.dataset.row;
+        const c = +cell.dataset.col;
+        const val = board[r][c];
+
+        const isValid = validMoves.some(([vr, vc]) => vr === r && vc === c);
+        cell.classList.toggle('valid', isValid && isHumanTurn);
+
+        const existing = cell.querySelector('.disc-wrap');
+        if (existing) existing.remove();
+
+        if (val !== EMPTY) {
+          cell.appendChild(createDiscElement(val));
+        }
+      });
+
+      updatePieceCounter();
+    }
+
+    /** Atualiza contador de peças no tabuleiro */
+    function updatePieceCounter() {
+      const { p1, p2 } = countPieces();
+      document.getElementById('countP1').textContent = p1;
+      document.getElementById('countP2').textContent = p2;
+
+      const c1 = document.getElementById('counterP1');
+      const c2 = document.getElementById('counterP2');
+      c1.classList.toggle('leading', p1 > p2);
+      c2.classList.toggle('leading', p2 > p1);
+    }
+
+    /** Anima colocação de nova peça */
+    function animatePlace(r, c, player) {
+      return new Promise(resolve => {
+        const cell = boardGrid.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+        const wrap = createDiscElement(player, 'placed');
+        const disc = wrap.querySelector('.disc');
+        disc.style.setProperty('--start-rot', player === P1 ? '0deg' : '180deg');
+        disc.style.setProperty('--end-rot', player === P1 ? '0deg' : '180deg');
+        cell.appendChild(wrap);
+
+        const finish = () => {
+          disc.classList.remove('placed');
+          resolve();
+        };
+        disc.addEventListener('animationend', finish, { once: true });
+        setTimeout(finish, 400);
+      });
+    }
+
+    /** Anima flip de peças capturadas em sequência */
+    async function animateFlips(flippedCells, player) {
+      const stagger = 45;
+      const promises = flippedCells.map(([r, c], i) => new Promise(resolve => {
+        setTimeout(() => {
+          const cell = boardGrid.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+          const disc = cell?.querySelector('.disc');
+          if (!disc) { resolve(); return; }
+
+          disc.classList.add('flipping');
+          disc.classList.remove('p1', 'p2');
+          disc.classList.add(`p${player}`);
+
+          const done = () => {
+            disc.classList.remove('flipping');
+            resolve();
+          };
+          disc.addEventListener('transitionend', done, { once: true });
+          setTimeout(done, 650);
+        }, i * stagger);
+      }));
+
+      await Promise.all(promises);
+    }
+
+    /* ============================================================
+       IA GROK — Heurística + Minimax com poda alfa-beta
+       ============================================================ */
+
+    /** Verifica se coordenada é canto */
+    function isCorner(r, c) {
+      return CORNERS.some(([cr, cc]) => cr === r && cc === c);
+    }
+
+    /** Verifica se coordenada é casa X */
+    function isXSquare(r, c) {
+      return X_SQUARES.some(([xr, xc]) => xr === r && xc === c);
+    }
+
+    /** Verifica se coordenada é casa C */
+    function isCSquare(r, c) {
+      return C_SQUARES.some(([cr, cc]) => cr === r && cc === c);
+    }
+
+    /** Verifica se canto está vazio e acessível */
+    function isCornerAvailable(b) {
+      return CORNERS.filter(([r, c]) => b[r][c] === EMPTY);
+    }
+
+    /** Avalia posição do tabuleiro para o jogador da IA */
+    function evaluateBoard(b, aiPlayer) {
+      const opponent = aiPlayer === P1 ? P2 : P1;
+      let score = 0;
+
+      const pieces = countPieces(b);
+      const totalDiscs = pieces.p1 + pieces.p2;
+      const endgameWeight = totalDiscs > 50 ? 2.5 : totalDiscs > 40 ? 1.5 : 0.6;
+
+      // Diferença de material (mais importante no final)
+      score += (pieces[aiPlayer === P1 ? 'p1' : 'p2'] -
+                pieces[aiPlayer === P1 ? 'p2' : 'p1']) *
+                WEIGHTS.piece * endgameWeight;
+
+      // Cantos capturados
+      for (const [r, c] of CORNERS) {
+        if (b[r][c] === aiPlayer) score += WEIGHTS.corner;
+        else if (b[r][c] === opponent) score -= WEIGHTS.corner;
+      }
+
+      // Bordas (exceto X e C)
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (r !== 0 && r !== SIZE - 1 && c !== 0 && c !== SIZE - 1) continue;
+          if (isCorner(r, c) || isXSquare(r, c) || isCSquare(r, c)) continue;
+          if (b[r][c] === aiPlayer) score += WEIGHTS.edge;
+          else if (b[r][c] === opponent) score -= WEIGHTS.edge;
+        }
+      }
+
+      // Penalidade por casas X e C (risco de dar canto)
+      for (const [r, c] of X_SQUARES) {
+        if (b[r][c] === aiPlayer) score += WEIGHTS.xSquare;
+        else if (b[r][c] === opponent) score -= WEIGHTS.xSquare;
+      }
+      for (const [r, c] of C_SQUARES) {
+        if (b[r][c] === aiPlayer) score += WEIGHTS.cSquare;
+        else if (b[r][c] === opponent) score -= WEIGHTS.cSquare;
+      }
+
+      // Mobilidade — mais jogadas válidas = vantagem
+      const aiMoves = getValidMoves(b, aiPlayer).length;
+      const oppMoves = getValidMoves(b, opponent).length;
+      if (aiMoves + oppMoves > 0) {
+        score += ((aiMoves - oppMoves) / (aiMoves + oppMoves)) * WEIGHTS.mobility * 10;
+      } else if (totalDiscs < 60) {
+        // Paridade: menos mobilidade no meio-jogo pode ser bom
+        score += oppMoves === 0 ? 20 : 0;
+      }
+
+      // Estabilidade
+      score += (countStableDiscs(b, aiPlayer) - countStableDiscs(b, opponent)) * WEIGHTS.stability;
+
+      return score;
+    }
+
+    /** Ordena jogadas para melhorar poda alfa-beta (cantos primeiro) */
+    function orderMoves(moves) {
+      return [...moves].sort((a, b) => movePriority(b) - movePriority(a));
+    }
+
+    function movePriority([r, c]) {
+      if (isCorner(r, c)) return 1000;
+      if (isXSquare(r, c)) return -100;
+      if (isCSquare(r, c)) return -50;
+      return 0;
+    }
+
+    /**
+     * Minimax com poda alfa-beta para Reversi.
+     * Suporta pass (quando não há jogadas válidas).
+     */
+    function minimax(b, depth, alpha, beta, maximizing, aiPlayer) {
+      const opponent = aiPlayer === P1 ? P2 : P1;
+      const player = maximizing ? aiPlayer : opponent;
+      const valid = getValidMoves(b, player);
+
+      // Sem jogadas: passa a vez ou termina
+      if (valid.length === 0) {
+        const oppValid = getValidMoves(b, opponent);
+        if (oppValid.length === 0) {
+          const { p1, p2 } = countPieces(b);
+          const aiCount = aiPlayer === P1 ? p1 : p2;
+          const oppCount  = aiPlayer === P1 ? p2 : p1;
+          if (aiCount > oppCount) return { score: SCORE_WIN + depth, move: null };
+          if (aiCount < oppCount) return { score: SCORE_LOSE - depth, move: null };
+          return { score: 0, move: null };
+        }
+        return minimax(b, depth, alpha, beta, !maximizing, aiPlayer);
+      }
+
+      if (depth === 0) {
+        return { score: evaluateBoard(b, aiPlayer), move: valid[0] };
+      }
+
+      let bestMove = valid[0];
+      const ordered = orderMoves(valid);
+
+      if (maximizing) {
+        let bestScore = -Infinity;
+        for (const [r, c] of ordered) {
+          const copy = b.map(row => [...row]);
+          applyMove(copy, r, c, player);
+          const result = minimax(copy, depth - 1, alpha, beta, false, aiPlayer);
+
+          if (result.score > bestScore) {
+            bestScore = result.score;
+            bestMove = [r, c];
+          }
+          alpha = Math.max(alpha, bestScore);
+          if (beta <= alpha) break;
+        }
+        return { score: bestScore, move: bestMove };
+      }
+
+      let bestScore = Infinity;
+      for (const [r, c] of ordered) {
+        const copy = b.map(row => [...row]);
+        applyMove(copy, r, c, player);
+        const result = minimax(copy, depth - 1, alpha, beta, true, aiPlayer);
+
+        if (result.score < bestScore) {
+          bestScore = result.score;
+          bestMove = [r, c];
+        }
+        beta = Math.min(beta, bestScore);
+        if (beta <= alpha) break;
+      }
+      return { score: bestScore, move: bestMove };
+    }
+
+    /** Analisa ameaças: jogadas que dão canto ao oponente */
+    function detectThreats(b, aiPlayer) {
+      const opponent = aiPlayer === P1 ? P2 : P1;
+      const threats = [];
+      const opportunities = [];
+
+      for (const [r, c] of getValidMoves(b, aiPlayer)) {
+        const copy = b.map(row => [...row]);
+        applyMove(copy, r, c, aiPlayer);
+
+        if (isCorner(r, c)) opportunities.push([r, c]);
+
+        // Verifica se dá canto ao oponente na resposta
+        for (const [or, oc] of getValidMoves(copy, opponent)) {
+          if (isCorner(or, oc) && copy[or][oc] === EMPTY) {
+            threats.push({ move: [r, c], gives: [or, oc] });
+          }
+        }
+      }
+
+      return { threats, opportunities };
+    }
+
+    /** Ranqueia jogadas para exibição no painel */
+    function rankMoves(b, aiPlayer) {
+      const rankings = [];
+      for (const [r, c] of getValidMoves(b, aiPlayer)) {
+        const copy = b.map(row => [...row]);
+        applyMove(copy, r, c, aiPlayer);
+        const flips = getFlipsForMove(b, r, c, aiPlayer).length;
+        const score = evaluateBoard(copy, aiPlayer);
+        rankings.push({ r, c, score, flips });
+      }
+      return rankings.sort((a, b) => b.score - a.score);
+    }
+
+    /* ============================================================
+       PAINEL DE RACIOCÍNIO — exibição passo a passo
+       ============================================================ */
+
+    function clearThoughts() {
+      thinkingBody.innerHTML = '';
+    }
+
+    function addThought(type, label, text) {
+      const el = document.createElement('div');
+      el.className = `thought ${type}`;
+      el.innerHTML = `<div class="thought-label">${label}</div>${text}`;
+      thinkingBody.appendChild(el);
+      thinkingBody.scrollTop = thinkingBody.scrollHeight;
+      return el;
+    }
+
+    function delay(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    /** Processo de raciocínio visível do Agente Grok */
+    async function grokThink(aiPlayer) {
+      aiThinking = true;
+      const agentName = aiPlayer === P1 ? PLAYER_NAMES[gameMode].p1 : PLAYER_NAMES[gameMode].p2;
+      const opponent  = aiPlayer === P1 ? P2 : P1;
+
+      grokAgentName.textContent = agentName;
+      thinkingStatus.textContent = 'Pensando...';
+      thinkingStatus.classList.add('active');
+      clearThoughts();
+
+      const valid = getValidMoves(board, aiPlayer);
+      const depth = gameMode === 'gvg' ? 4 : 5;
+
+      // Passo 1: Análise do tabuleiro
+      addThought('scan', '🔍 Analisando tabuleiro',
+        `Examinando tabuleiro ${SIZE}×${SIZE}. ${valid.length} jogada(s) legal(is): ` +
+        valid.map(([r,c]) => coordLabel(r,c)).join(', ') + '.');
+      await delay(600);
+
+      // Passo 2: Contagem de peças
+      const { p1, p2 } = countPieces();
+      addThought('scan', '📊 Estado atual',
+        `Pretas: ${p1} · Brancas: ${p2}. ` +
+        `Jogando como <strong>${agentName}</strong>.`);
+      await delay(500);
+
+      // Passo 3: Cantos
+      const cornerStatus = CORNERS.map(([r, c]) => {
+        const owner = board[r][c];
+        const label = coordLabel(r, c);
+        if (owner === EMPTY) return `${label}: livre ⭐`;
+        if (owner === aiPlayer) return `${label}: meu canto ✅`;
+        return `${label}: do oponente ❌`;
+      }).join('<br>');
+
+      addThought('strategy', '🏰 Análise de cantos',
+        `Cantos são a chave do Reversi — peças estáveis para sempre.<br>${cornerStatus}`);
+      await delay(700);
+
+      // Passo 4: Estabilidade
+      const myStable = countStableDiscs(board, aiPlayer);
+      const oppStable = countStableDiscs(board, opponent);
+      addThought('eval', '🔒 Estabilidade',
+        `Meus discos estáveis: <strong>${myStable}</strong> · ` +
+        `Oponente: <strong>${oppStable}</strong>. ` +
+        (myStable > oppStable
+          ? 'Vantagem estrutural — peças difíceis de reverter.'
+          : 'Preciso construir cadeias nas bordas rumo aos cantos.'));
+      await delay(600);
+
+      // Passo 5: Mobilidade
+      const myMobility = valid.length;
+      const oppMobility = getValidMoves(board, opponent).length;
+      addThought('eval', '♟️ Mobilidade',
+        `Jogadas disponíveis: eu tenho <strong>${myMobility}</strong>, ` +
+        `oponente tem <strong>${oppMobility}</strong>. ` +
+        (myMobility > oppMobility
+          ? 'Mais opções — posso controlar o ritmo do jogo.'
+          : myMobility < oppMobility
+            ? 'Mobilidade reduzida — devo evitar jogadas que ampliem opções do rival.'
+            : 'Mobilidade equilibrada.'));
+      await delay(650);
+
+      // Passo 6: Ameaças e oportunidades
+      const { threats, opportunities } = detectThreats(board, aiPlayer);
+
+      if (opportunities.length > 0) {
+        addThought('attack', '🎯 Oportunidade de canto!',
+          `Posso ocupar canto em: <strong>${opportunities.map(([r,c]) => coordLabel(r,c)).join(', ')}</strong>! ` +
+          `Prioridade máxima — peça permanente.`);
+        await delay(700);
+      }
+
+      if (threats.length > 0) {
+        const uniqueThreats = [...new Set(threats.map(t => coordLabel(...t.move)))];
+        addThought('threat', '⚠️ Ameaças detectadas',
+          `Jogada(s) arriscada(s): <strong>${uniqueThreats.join(', ')}</strong> ` +
+          `podem dar canto ao oponente. Evitar!`);
+        await delay(700);
+      } else if (opportunities.length === 0) {
+        addThought('threat', '✅ Sem ameaças de canto',
+          'Nenhuma jogada imediata entrega canto ao rival. Posso avançar com segurança relativa.');
+        await delay(450);
+      }
+
+      // Passo 7: Avaliação de jogadas
+      const rankings = rankMoves(board, aiPlayer);
+      const top3 = rankings.slice(0, 3);
+      addThought('eval', '🧮 Avaliando jogadas',
+        top3.map((m, i) =>
+          `${i + 1}. ${coordLabel(m.r, m.c)}: score ${m.score > 0 ? '+' : ''}${Math.round(m.score)} ` +
+          `(${m.flips} captura${m.flips !== 1 ? 's' : ''})`
+        ).join('<br>') +
+        (rankings.length > 3 ? `<br><em>...e mais ${rankings.length - 3} opção(ões)</em>` : ''));
+      await delay(650);
+
+      // Passo 8: Minimax
+      addThought('strategy', '🧠 Estratégia',
+        `Executando minimax (profundidade ${depth}) com poda alfa-beta, ` +
+        `ponderando cantos, bordas, estabilidade e mobilidade...`);
+      await delay(800);
+
+      const maximizing = currentPlayer === aiPlayer;
+      const { score, move } = minimax(
+        board.map(row => [...row]),
+        depth, -Infinity, Infinity, maximizing, aiPlayer
+      );
+
+      const [bestR, bestC] = move || rankings[0] ? [rankings[0].r, rankings[0].c] : valid[0];
+      const flips = getFlipsForMove(board, bestR, bestC, aiPlayer).length;
+
+      let reason = '';
+      if (isCorner(bestR, bestC)) {
+        reason = 'Canto capturado — peça estável e decisiva!';
+      } else if (opportunities.some(([r,c]) => r === bestR && c === bestC)) {
+        reason = 'Melhor chance de garantir um canto.';
+      } else if (threats.every(t => t.move[0] !== bestR || t.move[1] !== bestC)) {
+        reason = 'Não entrega canto ao oponente.';
+      } else if (flips <= 2) {
+        reason = 'Jogada quiet — poucas capturas, mantém mobilidade baixa do rival.';
+      } else {
+        reason = `Melhor score heurístico (${Math.round(score)}) com ${flips} captura(s).`;
+      }
+
+      addThought('decision', '✅ Decisão final',
+        `Jogar em <strong>${coordLabel(bestR, bestC)}</strong>. ${reason}`);
+      await delay(500);
+
+      thinkingStatus.textContent = 'Jogou!';
+      thinkingStatus.classList.remove('active');
+      aiThinking = false;
+
+      return [bestR, bestC];
+    }
+
+    /* ============================================================
+       FLUXO DO JOGO — turnos, pass, fim de partida
+       ============================================================ */
+
+    function updateTurnIndicator(passing = false) {
+      const names = PLAYER_NAMES[gameMode];
+      const name = currentPlayer === P1 ? names.p1 : names.p2;
+      const isAI = AI_PLAYERS[gameMode].includes(currentPlayer);
+
+      turnDisc.className = `turn-disc p${currentPlayer}`;
+      turnDisc.classList.toggle('thinking', isAI && aiThinking);
+
+      if (passing) {
+        turnText.textContent = `${name} passa a vez (sem jogadas)`;
+      } else if (isAI && aiThinking) {
+        turnText.textContent = `${name} está pensando...`;
+      } else {
+        turnText.textContent = `Vez de ${name}`;
+      }
+    }
+
+    async function handleCellClick(r, c) {
+      if (gameOver || isAnimating || aiThinking) return;
+      if (AI_PLAYERS[gameMode].includes(currentPlayer)) return;
+      if (!isValidMove(board, r, c, currentPlayer)) return;
+
+      await playMove(r, c, currentPlayer);
+    }
+
+    /** Executa jogada com animações de colocação e flip */
+    async function playMove(r, c, player) {
+      isAnimating = true;
+      passMessageShown = false;
+
+      const flips = getFlipsForMove(board, r, c, player);
+      if (flips.length === 0) { isAnimating = false; return; }
+
+      applyMove(board, r, c, player);
+
+      renderBoard(false);
+      await animatePlace(r, c, player);
+      await animateFlips(flips, player);
+
+      isAnimating = false;
+      await advanceTurn(player);
+    }
+
+    /** Avança turno ou detecta fim de jogo */
+    async function advanceTurn(lastPlayer) {
+      currentPlayer = lastPlayer === P1 ? P2 : P1;
+
+      const valid = getValidMoves(board, currentPlayer);
+
+      // Oponente não tem jogadas — passa ou termina
+      if (valid.length === 0) {
+        const otherValid = getValidMoves(board, lastPlayer);
+        if (otherValid.length === 0) {
+          gameOver = true;
+          renderBoard(false);
+          handleGameEnd();
+          return;
+        }
+
+        updateTurnIndicator(true);
+        await delay(1200);
+        currentPlayer = lastPlayer;
+      }
+
+      updateTurnIndicator();
+      renderBoard();
+
+      if (!gameOver && AI_PLAYERS[gameMode].includes(currentPlayer)) {
+        await runAITurn();
+      }
+    }
+
+    async function runAITurn() {
+      if (gameOver) return;
+
+      const valid = getValidMoves(board, currentPlayer);
+      if (valid.length === 0) {
+        await advanceTurn(currentPlayer === P1 ? P2 : P1);
+        return;
+      }
+
+      updateTurnIndicator();
+      const [r, c] = await grokThink(currentPlayer);
+
+      if (!isValidMove(board, r, c, currentPlayer)) {
+        const fallback = valid[0];
+        if (fallback) await playMove(fallback[0], fallback[1], currentPlayer);
+        return;
+      }
+
+      await playMove(r, c, currentPlayer);
+    }
+
+    /** Determina vencedor pelo número de peças */
+    function getWinner() {
+      const { p1, p2 } = countPieces();
+      if (p1 > p2) return P1;
+      if (p2 > p1) return P2;
+      return null;
+    }
+
+    function handleGameEnd() {
+      const winner = getWinner();
+      const { p1, p2 } = countPieces();
+      const names = PLAYER_NAMES[gameMode];
+      const pieceNames = PIECE_LABELS[gameMode];
+
+      document.getElementById('overlayP1').textContent = p1;
+      document.getElementById('overlayP2').textContent = p2;
+      document.getElementById('overlayP1Name').textContent = pieceNames.p1;
+      document.getElementById('overlayP2Name').textContent = pieceNames.p2;
+
+      if (winner === null) {
+        scores.draw++;
+        document.getElementById('overlayIcon').textContent = '🤝';
+        document.getElementById('overlayTitle').textContent = 'Empate!';
+        document.getElementById('overlayMessage').textContent =
+          `Placar final ${p1}×${p2}. Tabuleiro equilibrado — nenhum domínio total!`;
+      } else {
+        if (winner === P1) scores.p1++;
+        else scores.p2++;
+
+        const winnerName = winner === P1 ? names.p1 : names.p2;
+        const winnerCount = winner === P1 ? p1 : p2;
+        const loserCount  = winner === P1 ? p2 : p1;
+
+        document.getElementById('overlayIcon').textContent = '🏆';
+        document.getElementById('overlayTitle').textContent = `${winnerName} venceu!`;
+        document.getElementById('overlayMessage').textContent =
+          `Placar final ${winnerCount}×${loserCount}. ` +
+          `${winnerName} dominou o tabuleiro!`;
+      }
+
+      saveScores();
+      updateScoreDisplay();
+      gameOverlay.classList.add('visible');
+    }
+
+    function startGame(mode) {
+      gameMode = mode;
+      board = createInitialBoard();
+      currentPlayer = P1;
+      gameOver = false;
+      isAnimating = false;
+      aiThinking = false;
+      passMessageShown = false;
+
+      menuScreen.classList.remove('active');
+      gameScreen.classList.add('active');
+      gameOverlay.classList.remove('visible');
+
+      modeTag.textContent = MODE_LABELS[mode];
+      document.getElementById('p1Label').textContent = PLAYER_NAMES[mode].p1;
+      document.getElementById('p2Label').textContent = PLAYER_NAMES[mode].p2;
+      document.getElementById('countP1Name').textContent = PIECE_LABELS[mode].p1;
+      document.getElementById('countP2Name').textContent = PIECE_LABELS[mode].p2;
+
+      buildBoardDOM();
+      renderBoard();
+      updateTurnIndicator();
+      updateScoreDisplay();
+
+      clearThoughts();
+      if (mode === 'pvp') {
+        thinkingBody.innerHTML =
+          '<p class="thought-idle">Modo local — sem IA. Dois jogadores alternam jogadas no mesmo dispositivo.</p>';
+        thinkingStatus.textContent = 'Inativo';
+      } else {
+        thinkingBody.innerHTML =
+          '<p class="thought-idle">Aguardando a vez do Agente Grok para exibir o raciocínio...</p>';
+        thinkingStatus.textContent = 'Aguardando';
+      }
+
+      if (mode === 'gvg') {
+        setTimeout(() => runAITurn(), 800);
+      }
+    }
+
+    function rematch() {
+      startGame(gameMode);
+    }
+
+    /* ============================================================
+       EVENT LISTENERS
+       ============================================================ */
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.addEventListener('click', () => startGame(btn.dataset.mode));
+    });
+
+    document.getElementById('btnBack').addEventListener('click', () => {
+      gameScreen.classList.remove('active');
+      menuScreen.classList.add('active');
+      gameOverlay.classList.remove('visible');
+    });
+
+    document.getElementById('btnRematch').addEventListener('click', rematch);
+    document.getElementById('btnMenu').addEventListener('click', () => {
+      gameOverlay.classList.remove('visible');
+      gameScreen.classList.remove('active');
+      menuScreen.classList.add('active');
+    });
+
+    loadScores();
+  </script>
+</body>
+</html>

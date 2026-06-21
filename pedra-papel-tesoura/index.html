@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Pedra, Papel e Tesoura</title>
+  <style>
+    /* ============================================
+       VARIÁVEIS E RESET
+       ============================================ */
+    :root {
+      --bg-primary: #0f0f1a;
+      --bg-secondary: #1a1a2e;
+      --bg-card: #16213e;
+      --accent: #e94560;
+      --accent-hover: #ff6b81;
+      --accent-glow: rgba(233, 69, 96, 0.4);
+      --text-primary: #eaeaea;
+      --text-secondary: #a0a0b8;
+      --win: #2ecc71;
+      --lose: #e74c3c;
+      --draw: #f39c12;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      --radius: 16px;
+      --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse at 20% 50%, rgba(233, 69, 96, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 20%, rgba(46, 204, 113, 0.06) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 80%, rgba(52, 152, 219, 0.06) 0%, transparent 50%);
+    }
+
+    /* ============================================
+       CONTAINER PRINCIPAL
+       ============================================ */
+    .game-container {
+      width: 100%;
+      max-width: 520px;
+      padding: 20px;
+      position: relative;
+    }
+
+    /* ============================================
+       TELAS (MENU / JOGO)
+       ============================================ */
+    .screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      animation: fadeIn 0.5s ease;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ============================================
+       TÍTULO E LOGO
+       ============================================ */
+    .title {
+      font-size: clamp(1.8rem, 5vw, 2.4rem);
+      font-weight: 800;
+      text-align: center;
+      background: linear-gradient(135deg, var(--accent), #ff8a9b, #f39c12);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.5px;
+    }
+
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 1rem;
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .emoji-row {
+      font-size: 2.5rem;
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      animation: bounce 2s ease infinite;
+    }
+
+    .emoji-row span:nth-child(2) { animation-delay: 0.2s; }
+    .emoji-row span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    /* ============================================
+       BOTÕES
+       ============================================ */
+    .btn {
+      padding: 14px 36px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 50px;
+      cursor: pointer;
+      transition: var(--transition);
+      position: relative;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #c0392b);
+      color: white;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 28px var(--accent-glow);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border: 2px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      color: var(--accent-hover);
+    }
+
+    /* ============================================
+       PLACAR
+       ============================================ */
+    .scoreboard {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      width: 100%;
+    }
+
+    .score-item {
+      background: var(--bg-card);
+      border-radius: var(--radius);
+      padding: 16px 12px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      transition: var(--transition);
+    }
+
+    .score-item:hover {
+      border-color: rgba(255, 255, 255, 0.1);
+      transform: translateY(-2px);
+    }
+
+    .score-label {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 6px;
+    }
+
+    .score-value {
+      font-size: 1.8rem;
+      font-weight: 700;
+    }
+
+    .score-item.player .score-value { color: var(--win); }
+    .score-item.computer .score-value { color: var(--lose); }
+    .score-item.draws .score-value { color: var(--draw); }
+
+    .streak-badge {
+      background: linear-gradient(135deg, #f39c12, #e67e22);
+      color: white;
+      padding: 8px 20px;
+      border-radius: 50px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(243, 156, 18, 0.3);
+    }
+
+    /* ============================================
+       ÁREA DE BATALHA
+       ============================================ */
+    .battle-area {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      gap: 16px;
+    }
+
+    .fighter {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .fighter-label {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .fighter-choice {
+      width: 100px;
+      height: 100px;
+      background: var(--bg-card);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 3.5rem;
+      box-shadow: var(--shadow);
+      border: 3px solid rgba(255, 255, 255, 0.08);
+      transition: var(--transition);
+      position: relative;
+    }
+
+    .fighter-choice.reveal {
+      animation: revealChoice 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes revealChoice {
+      0% { transform: scale(0) rotate(-180deg); opacity: 0; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .fighter-choice.shake {
+      animation: shake 0.5s ease;
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+
+    .fighter-choice.pulse-win {
+      animation: pulseWin 0.8s ease;
+      border-color: var(--win);
+      box-shadow: 0 0 30px rgba(46, 204, 113, 0.4);
+    }
+
+    @keyframes pulseWin {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.15); }
+    }
+
+    .vs-badge {
+      font-size: 1.4rem;
+      font-weight: 900;
+      color: var(--accent);
+      text-shadow: 0 0 20px var(--accent-glow);
+      flex-shrink: 0;
+    }
+
+    /* ============================================
+       RESULTADO DA RODADA
+       ============================================ */
+    .result-banner {
+      width: 100%;
+      padding: 16px 24px;
+      border-radius: var(--radius);
+      text-align: center;
+      font-size: 1.2rem;
+      font-weight: 700;
+      opacity: 0;
+      transform: scale(0.9);
+      transition: var(--transition);
+      min-height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .result-banner.show {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .result-banner.win {
+      background: rgba(46, 204, 113, 0.15);
+      color: var(--win);
+      border: 2px solid rgba(46, 204, 113, 0.3);
+    }
+
+    .result-banner.lose {
+      background: rgba(231, 76, 60, 0.15);
+      color: var(--lose);
+      border: 2px solid rgba(231, 76, 60, 0.3);
+    }
+
+    .result-banner.draw {
+      background: rgba(243, 156, 18, 0.15);
+      color: var(--draw);
+      border: 2px solid rgba(243, 156, 18, 0.3);
+    }
+
+    /* ============================================
+       BOTÕES DE ESCOLHA
+       ============================================ */
+    .choices {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .choice-btn {
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.1);
+      background: var(--bg-card);
+      font-size: 2.8rem;
+      cursor: pointer;
+      transition: var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    .choice-btn:hover:not(:disabled) {
+      transform: translateY(-6px) scale(1.08);
+      border-color: var(--accent);
+      box-shadow: 0 8px 30px var(--accent-glow);
+    }
+
+    .choice-btn:active:not(:disabled) {
+      transform: translateY(-2px) scale(1.02);
+    }
+
+    .choice-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .choice-btn.selected {
+      border-color: var(--accent);
+      background: rgba(233, 69, 96, 0.15);
+      box-shadow: 0 0 24px var(--accent-glow);
+    }
+
+    /* ============================================
+       CONTROLES DO JOGO
+       ============================================ */
+    .game-controls {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+      justify-content: center;
+    }
+
+    /* ============================================
+       ANIMAÇÃO DE CONTAGEM
+       ============================================ */
+    .countdown-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 15, 26, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      backdrop-filter: blur(4px);
+    }
+
+    .countdown-overlay.active {
+      display: flex;
+    }
+
+    .countdown-text {
+      font-size: 5rem;
+      font-weight: 900;
+      color: var(--accent);
+      animation: countdownPop 0.8s ease;
+      text-shadow: 0 0 40px var(--accent-glow);
+    }
+
+    @keyframes countdownPop {
+      0% { transform: scale(2); opacity: 0; }
+      50% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.8); opacity: 0; }
+    }
+
+    /* ============================================
+       RESPONSIVIDADE
+       ============================================ */
+    @media (max-width: 400px) {
+      .choice-btn {
+        width: 76px;
+        height: 76px;
+        font-size: 2.2rem;
+      }
+
+      .fighter-choice {
+        width: 80px;
+        height: 80px;
+        font-size: 2.8rem;
+      }
+
+      .choices {
+        gap: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="game-container">
+
+    <!-- ==================== TELA DO MENU ==================== -->
+    <div id="menu-screen" class="screen active">
+      <h1 class="title">Pedra, Papel e Tesoura</h1>
+      <div class="emoji-row">
+        <span>🪨</span>
+        <span>📄</span>
+        <span>✂️</span>
+      </div>
+      <p class="subtitle">
+        Desafie o computador no clássico jogo de escolhas!<br>
+        Acumule vitórias e bata seu recorde de sequência.
+      </p>
+      <button class="btn btn-primary" id="btn-start">Jogar</button>
+      <div class="streak-badge" id="menu-streak">
+        🏆 Melhor sequência: <span id="best-streak-value">0</span>
+      </div>
+    </div>
+
+    <!-- ==================== TELA DO JOGO ==================== -->
+    <div id="game-screen" class="screen">
+
+      <!-- Placar -->
+      <div class="scoreboard">
+        <div class="score-item player">
+          <div class="score-label">Você</div>
+          <div class="score-value" id="score-player">0</div>
+        </div>
+        <div class="score-item draws">
+          <div class="score-label">Empates</div>
+          <div class="score-value" id="score-draws">0</div>
+        </div>
+        <div class="score-item computer">
+          <div class="score-label">Computador</div>
+          <div class="score-value" id="score-computer">0</div>
+        </div>
+      </div>
+
+      <div class="streak-badge">
+        🔥 Sequência: <span id="current-streak">0</span>
+        &nbsp;|&nbsp; 🏆 Recorde: <span id="game-best-streak">0</span>
+      </div>
+
+      <!-- Área de batalha -->
+      <div class="battle-area">
+        <div class="fighter">
+          <span class="fighter-label">Você</span>
+          <div class="fighter-choice" id="player-choice">❓</div>
+        </div>
+        <span class="vs-badge">VS</span>
+        <div class="fighter">
+          <span class="fighter-label">Computador</span>
+          <div class="fighter-choice" id="computer-choice">❓</div>
+        </div>
+      </div>
+
+      <!-- Resultado da rodada -->
+      <div class="result-banner" id="result-banner"></div>
+
+      <!-- Botões de escolha -->
+      <div class="choices">
+        <button class="choice-btn" data-choice="rock" title="Pedra" aria-label="Pedra">🪨</button>
+        <button class="choice-btn" data-choice="paper" title="Papel" aria-label="Papel">📄</button>
+        <button class="choice-btn" data-choice="scissors" title="Tesoura" aria-label="Tesoura">✂️</button>
+      </div>
+
+      <!-- Controles -->
+      <div class="game-controls">
+        <button class="btn btn-secondary" id="btn-restart">Reiniciar</button>
+        <button class="btn btn-secondary" id="btn-menu">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay de contagem regressiva -->
+  <div class="countdown-overlay" id="countdown-overlay">
+    <span class="countdown-text" id="countdown-text"></span>
+  </div>
+
+  <script>
+    /* ============================================
+       CONFIGURAÇÃO DO JOGO
+       ============================================ */
+    const CHOICES = {
+      rock:     { emoji: '🪨', label: 'Pedra' },
+      paper:    { emoji: '📄', label: 'Papel' },
+      scissors: { emoji: '✂️', label: 'Tesoura' }
+    };
+
+    const WIN_RULES = {
+      rock: 'scissors',
+      paper: 'rock',
+      scissors: 'paper'
+    };
+
+    const STORAGE_KEY = 'ppt_best_streak';
+
+    /* ============================================
+       ESTADO DO JOGO
+       ============================================ */
+    const state = {
+      playerWins: 0,
+      computerWins: 0,
+      draws: 0,
+      currentStreak: 0,
+      bestStreak: parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10),
+      isPlaying: false
+    };
+
+    /* ============================================
+       ELEMENTOS DO DOM
+       ============================================ */
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    const menuScreen    = $('#menu-screen');
+    const gameScreen    = $('#game-screen');
+    const btnStart      = $('#btn-start');
+    const btnRestart    = $('#btn-restart');
+    const btnMenu       = $('#btn-menu');
+    const scorePlayer   = $('#score-player');
+    const scoreComputer = $('#score-computer');
+    const scoreDraws    = $('#score-draws');
+    const currentStreak = $('#current-streak');
+    const bestStreakMenu = $('#best-streak-value');
+    const bestStreakGame = $('#game-best-streak');
+    const playerChoice  = $('#player-choice');
+    const computerChoice = $('#computer-choice');
+    const resultBanner  = $('#result-banner');
+    const countdownOverlay = $('#countdown-overlay');
+    const countdownText = $('#countdown-text');
+    const choiceBtns    = $$('.choice-btn');
+
+    /* ============================================
+       SISTEMA DE SOM (Web Audio API)
+       ============================================ */
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+
+    /** Inicializa o contexto de áudio (requer interação do usuário) */
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    /** Toca um tom com frequência, duração e tipo de onda */
+    function playTone(frequency, duration, type = 'sine', volume = 0.3) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime);
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    /** Som de clique nos botões */
+    function soundClick() {
+      playTone(600, 0.08, 'square', 0.15);
+    }
+
+    /** Som de vitória — sequência ascendente */
+    function soundWin() {
+      const notes = [523, 659, 784, 1047];
+      notes.forEach((freq, i) => {
+        setTimeout(() => playTone(freq, 0.2, 'sine', 0.25), i * 100);
+      });
+    }
+
+    /** Som de derrota — sequência descendente */
+    function soundLose() {
+      const notes = [400, 350, 300, 200];
+      notes.forEach((freq, i) => {
+        setTimeout(() => playTone(freq, 0.25, 'sawtooth', 0.15), i * 120);
+      });
+    }
+
+    /** Som de empate */
+    function soundDraw() {
+      playTone(440, 0.15, 'triangle', 0.2);
+      setTimeout(() => playTone(440, 0.15, 'triangle', 0.2), 200);
+    }
+
+    /* ============================================
+       NAVEGAÇÃO ENTRE TELAS
+       ============================================ */
+    function showScreen(screen) {
+      menuScreen.classList.remove('active');
+      gameScreen.classList.remove('active');
+      screen.classList.add('active');
+    }
+
+    function goToMenu() {
+      soundClick();
+      initAudio();
+      updateBestStreakDisplay();
+      showScreen(menuScreen);
+    }
+
+    function goToGame() {
+      soundClick();
+      initAudio();
+      resetScores();
+      updateUI();
+      showScreen(gameScreen);
+    }
+
+    /* ============================================
+       LÓGICA DO JOGO
+       ============================================ */
+    function resetScores() {
+      state.playerWins = 0;
+      state.computerWins = 0;
+      state.draws = 0;
+      state.currentStreak = 0;
+      state.isPlaying = false;
+      resetBattleArea();
+      hideResult();
+    }
+
+    function resetBattleArea() {
+      playerChoice.textContent = '❓';
+      computerChoice.textContent = '❓';
+      playerChoice.className = 'fighter-choice';
+      computerChoice.className = 'fighter-choice';
+    }
+
+    function hideResult() {
+      resultBanner.className = 'result-banner';
+      resultBanner.textContent = '';
+    }
+
+    /** Escolha aleatória do computador */
+    function getComputerChoice() {
+      const keys = Object.keys(CHOICES);
+      return keys[Math.floor(Math.random() * keys.length)];
+    }
+
+    /** Determina o resultado: 'win', 'lose' ou 'draw' */
+    function getResult(player, computer) {
+      if (player === computer) return 'draw';
+      return WIN_RULES[player] === computer ? 'win' : 'lose';
+    }
+
+    /** Atualiza placar e sequência */
+    function updateScores(result) {
+      if (result === 'win') {
+        state.playerWins++;
+        state.currentStreak++;
+        if (state.currentStreak > state.bestStreak) {
+          state.bestStreak = state.currentStreak;
+          localStorage.setItem(STORAGE_KEY, state.bestStreak);
+        }
+      } else if (result === 'lose') {
+        state.computerWins++;
+        state.currentStreak = 0;
+      } else {
+        state.draws++;
+        /* Empate não quebra nem aumenta a sequência */
+      }
+    }
+
+    /** Atualiza todos os elementos visuais do placar */
+    function updateUI() {
+      scorePlayer.textContent = state.playerWins;
+      scoreComputer.textContent = state.computerWins;
+      scoreDraws.textContent = state.draws;
+      currentStreak.textContent = state.currentStreak;
+      bestStreakGame.textContent = state.bestStreak;
+    }
+
+    function updateBestStreakDisplay() {
+      bestStreakMenu.textContent = state.bestStreak;
+      bestStreakGame.textContent = state.bestStreak;
+    }
+
+    /** Habilita/desabilita botões de escolha */
+    function setChoicesEnabled(enabled) {
+      choiceBtns.forEach(btn => btn.disabled = !enabled);
+    }
+
+    /* ============================================
+       ANIMAÇÃO DE CONTAGEM REGRESSIVA
+       ============================================ */
+    function showCountdown() {
+      return new Promise((resolve) => {
+        const words = ['Já!', 'Já!', 'Já!', 'Pedra...', 'Papel...', 'Tesoura!'];
+        let i = 0;
+        countdownOverlay.classList.add('active');
+
+        function next() {
+          if (i >= words.length) {
+            countdownOverlay.classList.remove('active');
+            resolve();
+            return;
+          }
+          countdownText.textContent = words[i];
+          countdownText.style.animation = 'none';
+          countdownText.offsetHeight; // força reflow
+          countdownText.style.animation = 'countdownPop 0.8s ease';
+          playTone(500 + i * 80, 0.1, 'sine', 0.1);
+          i++;
+          setTimeout(next, i === words.length ? 400 : 500);
+        }
+        next();
+      });
+    }
+
+    /* ============================================
+       RODADA DE JOGO
+       ============================================ */
+    async function playRound(playerPick) {
+      if (state.isPlaying) return;
+      state.isPlaying = true;
+      setChoicesEnabled(false);
+      hideResult();
+
+      // Destaca a escolha do jogador
+      choiceBtns.forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.choice === playerPick);
+      });
+
+      soundClick();
+
+      // Animação de contagem
+      await showCountdown();
+
+      const computerPick = getComputerChoice();
+
+      // Revela as escolhas
+      playerChoice.textContent = CHOICES[playerPick].emoji;
+      computerChoice.textContent = CHOICES[computerPick].emoji;
+      playerChoice.classList.add('reveal');
+      computerChoice.classList.add('reveal');
+
+      const result = getResult(playerPick, computerPick);
+      updateScores(result);
+      updateUI();
+
+      // Feedback visual e sonoro
+      await new Promise(r => setTimeout(r, 400));
+
+      const messages = {
+        win:  `🎉 Você venceu! ${CHOICES[playerPick].label} vence ${CHOICES[computerPick].label}`,
+        lose: `😔 Você perdeu! ${CHOICES[computerPick].label} vence ${CHOICES[playerPick].label}`,
+        draw: `🤝 Empate! Ambos escolheram ${CHOICES[playerPick].label}`
+      };
+
+      resultBanner.textContent = messages[result];
+      resultBanner.className = `result-banner show ${result}`;
+
+      if (result === 'win') {
+        playerChoice.classList.add('pulse-win');
+        soundWin();
+      } else if (result === 'lose') {
+        playerChoice.classList.add('shake');
+        soundLose();
+      } else {
+        soundDraw();
+      }
+
+      // Limpa seleção e reabilita botões
+      await new Promise(r => setTimeout(r, 1200));
+      choiceBtns.forEach(btn => btn.classList.remove('selected'));
+      state.isPlaying = false;
+      setChoicesEnabled(true);
+    }
+
+    /* ============================================
+       EVENT LISTENERS
+       ============================================ */
+    btnStart.addEventListener('click', goToGame);
+    btnMenu.addEventListener('click', goToMenu);
+    btnRestart.addEventListener('click', () => {
+      soundClick();
+      resetScores();
+      updateUI();
+    });
+
+    choiceBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        playRound(btn.dataset.choice);
+      });
+    });
+
+    // Inicialização
+    updateBestStreakDisplay();
+  </script>
+</body>
+</html>
