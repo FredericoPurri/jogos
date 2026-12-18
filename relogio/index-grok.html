@@ -1,275 +1,911 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Quantum Clock</title>
-    <style>
-        * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
-        body {
-            background: radial-gradient(circle at center, #070b14 0%, #010204 100%);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-            font-family: system-ui, sans-serif;
-        }
-        header {
-            text-align: center;
-            margin-bottom: 20px;
-            z-index: 10;
-        }
-        h1 {
-            font-size: clamp(1.6rem, 5vw, 2.4rem);
-            font-weight: 300;
-            letter-spacing: 0.4em;
-            text-transform: uppercase;
-            background: linear-gradient(90deg, #67e8f9, #c084fc);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .canvas-container {
-            width: min(92vw, calc(100vh - 180px), 560px);
-            aspect-ratio: 1/1;
-            flex: 0 0 auto;
-        }
-        canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-        .controls {
-            margin-top: 16px;
-            flex-wrap: wrap;
-            justify-content: center;
-            background: rgba(15,23,42,0.8);
-            padding: 14px 32px;
-            border-radius: 9999px;
-            display: flex;
-            gap: 24px;
-            align-items: center;
-            backdrop-filter: blur(16px);
-            border: 1px solid rgba(148,163,184,0.15);
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum Clock</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: radial-gradient(circle at center, #070b14 0%, #010204 72%);
+    color: #e2e8f0;
+    font-family: system-ui, "Segoe UI", sans-serif;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+  .coluna {
+    width: min(92vw, 550px);
+    max-height: 100vh;
+    max-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  header { text-align: center; }
+  h1 {
+    margin: 0;
+    font-weight: 500;
+    font-size: clamp(1.15rem, 3.5vw, 1.85rem);
+    letter-spacing: 0.28em;
+    padding-left: 0.28em;
+    background: linear-gradient(100deg, #67e8f9 0%, #c4b5fd 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .subtitulo {
+    margin: 4px 0 0;
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    color: rgba(196, 181, 253, 0.88);
+  }
+  .palco {
+    width: min(92vw, 550px, calc(100vh - 170px));
+    width: min(92vw, 550px, calc(100dvh - 170px));
+    height: min(92vw, 550px, calc(100vh - 170px));
+    height: min(92vw, 550px, calc(100dvh - 170px));
+    max-width: 550px;
+    max-height: 550px;
+    aspect-ratio: 1 / 1;
+    flex: 0 0 auto;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    background: #020306;
+  }
+  .painel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 16px;
+    max-width: 100%;
+    padding: 10px 14px;
+    border-radius: 16px;
+    background: rgba(8, 12, 22, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .controle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    letter-spacing: 0.04em;
+    color: #cbd5e1;
+  }
+  .interruptor {
+    position: relative;
+    width: 46px;
+    height: 26px;
+    display: inline-block;
+  }
+  .interruptor input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    z-index: 1;
+  }
+  .interruptor span {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #1e293b;
+    pointer-events: none;
+  }
+  .interruptor span::before {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #e2e8f0;
+    transition: transform 0.2s ease;
+  }
+  .interruptor input:checked + span { background: #22d3ee; }
+  .interruptor input:checked + span::before { transform: translateX(20px); }
+  .interruptor input:focus-visible + span {
+    outline: 2px solid #a78bfa;
+    outline-offset: 2px;
+  }
+  select {
+    color-scheme: dark;
+    background: #0c1220;
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font: inherit;
+  }
+  output {
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+    letter-spacing: 0.14em;
+    color: #f8fafc;
+    min-width: 8.2ch;
+    text-align: right;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .interruptor span::before { transition: none; }
+  }
+</style>
 </head>
 <body>
-
-<header>
-    <h1>QUANTUM CLOCK</h1>
-</header>
-
-<div class="canvas-container">
-    <canvas id="c"></canvas>
-</div>
-
-<div class="controls">
-    <label>Pulsar <input type="checkbox" id="p" checked></label>
-    <label>Tema 
-        <select id="t">
-            <option value="neon">Neon</option>
-            <option value="cyber">Cyberpunk</option>
-            <option value="stark">Minimal</option>
+  <div class="coluna">
+    <header>
+      <h1>Quantum Clock</h1>
+      <p class="subtitulo">Hiper-partículas</p>
+    </header>
+    <div class="palco" id="palco">
+      <canvas id="tela"></canvas>
+    </div>
+    <div class="painel">
+      <label class="controle">
+        Pulsação
+        <span class="interruptor">
+          <input id="pulsacao" type="checkbox">
+          <span></span>
+        </span>
+      </label>
+      <label class="controle">
+        Tema
+        <select id="tema">
+          <option value="neon">Neon Glow</option>
+          <option value="cyber">Cyberpunk</option>
+          <option value="stark">Minimal Stark</option>
         </select>
-    </label>
-</div>
-
+      </label>
+      <label class="controle">
+        Horário
+        <output id="digital">--:--:--</output>
+      </label>
+    </div>
+  </div>
 <script>
-// =============== QUANTUM CLOCK - HIGH PERFORMANCE ===============
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+// Quantum Clock — pools fixas, glifos 5×7, mola 0.07 / amortecimento 0.80.
+// gruposNumeros[0] = número 1 … gruposNumeros[11] = número 12.
 
-let W, H, cx, cy, radius, dpr;
-const mouse = {x:0, y:0, active:false};
-let pulseEnabled = true;
-let currentTheme = 'neon';
+var TOTAL_ESTRELAS = 800;
+var TOTAL_ARO = 240;
+var TOTAL_TRACOS = 60;
+var TOTAL_HORA = 26;
+var TOTAL_MINUTO = 42;
+var TOTAL_SEGUNDO = 58;
+var ESCALA_DUPLA = 0.78;
 
-const themes = {
-    neon:  { dial:'#67e8f9', h:'#c4b5fd', m:'#67e8f9', s:'#f472b6', glow:'#67e8f9' },
-    cyber: { dial:'#fde047', h:'#f472b6', m:'#fde047', s:'#22d3ee', glow:'#f472b6' },
-    stark: { dial:'#e2e8f0', h:'#94a3b8', m:'#e2e8f0', s:'#cbd5e1', glow:'#e2e8f0' }
+// Glifos 5×7. # acende uma partícula. . apaga. Índice = dígito.
+var GLIFO = [
+  [
+    '.###.',
+    '#...#',
+    '#...#',
+    '#...#',
+    '#...#',
+    '#...#',
+    '.###.'
+  ],
+  [
+    '..#..',
+    '.##..',
+    '..#..',
+    '..#..',
+    '..#..',
+    '..#..',
+    '.###.'
+  ],
+  [
+    '.###.',
+    '#...#',
+    '....#',
+    '..##.',
+    '.#...',
+    '#....',
+    '#####'
+  ],
+  [
+    '.###.',
+    '#...#',
+    '....#',
+    '..##.',
+    '....#',
+    '#...#',
+    '.###.'
+  ],
+  [
+    '#...#',
+    '#...#',
+    '#...#',
+    '#####',
+    '....#',
+    '....#',
+    '....#'
+  ],
+  [
+    '#####',
+    '#....',
+    '#....',
+    '####.',
+    '....#',
+    '#...#',
+    '.###.'
+  ],
+  [
+    '.###.',
+    '#....',
+    '#....',
+    '####.',
+    '#...#',
+    '#...#',
+    '.###.'
+  ],
+  [
+    '#####',
+    '....#',
+    '...#.',
+    '..#..',
+    '.#...',
+    '.#...',
+    '.#...'
+  ],
+  [
+    '.###.',
+    '#...#',
+    '#...#',
+    '.###.',
+    '#...#',
+    '#...#',
+    '.###.'
+  ],
+  [
+    '.###.',
+    '#...#',
+    '#...#',
+    '.####',
+    '....#',
+    '#...#',
+    '.###.'
+  ]
+];
+
+var TEMAS = {
+  neon: {
+    aro: '#67e8f9',
+    hora: '#c4b5fd',
+    minuto: '#67e8f9',
+    segundo: '#f472b6',
+    brilho: '#67e8f9',
+    blur: 16
+  },
+  cyber: {
+    aro: '#fde047',
+    hora: '#f472b6',
+    minuto: '#fde047',
+    segundo: '#22d3ee',
+    brilho: '#f472b6',
+    blur: 16
+  },
+  stark: {
+    aro: '#e2e8f0',
+    hora: '#94a3b8',
+    minuto: '#e2e8f0',
+    segundo: '#f8fafc',
+    brilho: '#e2e8f0',
+    blur: 8
+  }
 };
 
-class Particle {
-    constructor(x, y, size=1.6) {
-        this.ox = this.x = x;
-        this.oy = this.y = y;
-        this.vx = this.vy = 0;
-        this.size = size;
-    }
-    update(tx, ty) {
-        this.ox = tx; this.oy = ty;
-        this.vx += (tx - this.x) * 0.082;
-        this.vy += (ty - this.y) * 0.082;
+var palco = document.getElementById('palco');
+var canvas = document.getElementById('tela');
+var ctx = canvas.getContext('2d');
+var entradaPulsacao = document.getElementById('pulsacao');
+var entradaTema = document.getElementById('tema');
+var saidaDigital = document.getElementById('digital');
+var consultaMovimento = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-        if (mouse.active) {
-            const dx = this.x - mouse.x;
-            const dy = this.y - mouse.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < 165) {
-                const force = (165 - dist) / 165 * 7;
-                const angle = Math.atan2(dy, dx);
-                this.vx += Math.cos(angle) * force;
-                this.vy += Math.sin(angle) * force * 0.85;
-            }
-        }
-        this.vx *= 0.79;
-        this.vy *= 0.79;
-        this.x += this.vx;
-        this.y += this.vy;
-    }
-    draw(color) {
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
-        ctx.fill();
-    }
+var estrelas = [];
+var aro = [];
+var tracos = [];
+var gruposNumeros = [];
+var ponteiroHora = [];
+var ponteiroMinuto = [];
+var ponteiroSegundo = [];
+
+for (var indiceGrupo = 0; indiceGrupo < 12; indiceGrupo++) {
+  gruposNumeros.push([]);
 }
 
-// Pools
-const dial = [], numbers = [], hHand = [], mHand = [], sHand = [], stars = [];
+var pointer = { x: -10000, y: -10000, active: false };
+var temaAtual = TEMAS.neon;
+var movimentoReduzido = consultaMovimento.matches;
+var pulsacaoLigada = false;
+var mundoPronto = false;
+var larguraCss = 0;
+var alturaCss = 0;
+var dpr = 1;
+var centroX = 0;
+var centroY = 0;
+var raio = 0;
+var idLoop = 0;
+var instante = new Date();
+var horasCivis = 0;
+var minutosCivis = 0;
+var segundosCivis = 0;
+var milissegundos = 0;
+var anguloHora = 0;
+var anguloMinuto = 0;
+var anguloSegundo = 0;
 
-// Resize High-DPI
-function resize() {
-    const rect = canvas.getBoundingClientRect();
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const size = rect.width >= 8 ? rect.width : Math.min(window.innerWidth, window.innerHeight) * 0.72;
-    W = size;
-    H = size;
-    canvas.width = Math.round(size * dpr);
-    canvas.height = Math.round(size * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    cx = cy = size / 2;
-    radius = size * 0.39;
-    if (stars.length) {
-        for (let i = 0; i < stars.length; i++) {
-            stars[i].x = Math.random() * W;
-            stars[i].y = Math.random() * H;
-        }
-    }
-}
-window.addEventListener('resize', resize);
-
-// Pointer
-function apontar(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const sx = rect.width ? W / rect.width : 1;
-    const sy = rect.height ? H / rect.height : 1;
-    mouse.x = (clientX - rect.left) * sx;
-    mouse.y = (clientY - rect.top) * sy;
-    mouse.active = true;
-}
-canvas.addEventListener('mousemove', e => apontar(e.clientX, e.clientY));
-canvas.addEventListener('touchmove', e => {
-    apontar(e.touches[0].clientX, e.touches[0].clientY);
-    e.preventDefault();
-}, {passive:false});
-canvas.addEventListener('mouseleave', () => mouse.active = false);
-canvas.addEventListener('touchend', () => mouse.active = false);
-
-// Init
-function init() {
-    dial.length = numbers.length = 0;
-    for (let i = 0; i < 240; i++) {
-        const a = i/240 * Math.PI*2;
-        dial.push(new Particle(cx + Math.cos(a)*radius, cy + Math.sin(a)*radius, 1.55));
-    }
-    for (let i = 1; i <= 12; i++) {
-        const a = (i/12)*Math.PI*2 - Math.PI/2;
-        numbers.push(new Particle(cx + Math.cos(a)*radius*0.78, cy + Math.sin(a)*radius*0.78, 2.9));
-    }
-    for (let i = 0; i < 35; i++) hHand.push(new Particle(0,0,2.5));
-    for (let i = 0; i < 55; i++) mHand.push(new Particle(0,0,2.0));
-    for (let i = 0; i < 72; i++) sHand.push(new Particle(0,0,1.3));
-
-    for (let i = 0; i < 800; i++) {
-        stars.push({x:Math.random()*W, y:Math.random()*H, s:Math.random()*1.6+0.5, vy:Math.random()*0.35+0.1});
-    }
+function criarParticula(x, y, tamanho) {
+  return {
+    x: x,
+    y: y,
+    alvoX: x,
+    alvoY: y,
+    vx: 0,
+    vy: 0,
+    tamanho: tamanho
+  };
 }
 
-// Animate
-function animate() {
-    ctx.fillStyle = 'rgba(2,3,6,0.19)';
-    ctx.fillRect(0,0,W,H);
+function aleatorioNoEixo(medida) {
+  return (0.02 + Math.random() * 0.96) * medida;
+}
 
-    const now = new Date();
-    const s = now.getSeconds() + now.getMilliseconds()/1000;
-    const m = now.getMinutes() + s/60;
-    const h = (now.getHours()%12) + m/60;
+function doisDigitos(valor) {
+  if (valor < 10) return '0' + valor;
+  return String(valor);
+}
 
-    const pulse = pulseEnabled ? 1 + Math.sin(now.getMilliseconds()/160)*0.022 : 1;
-    const t = themes[currentTheme];
+function lerInstante() {
+  instante.setTime(Date.now());
+  horasCivis = instante.getHours();
+  minutosCivis = instante.getMinutes();
+  segundosCivis = instante.getSeconds();
+  milissegundos = instante.getMilliseconds();
+}
 
-    // Stars
-    ctx.fillStyle = '#e0f2fe';
-    stars.forEach(st => {
-        st.y -= st.vy;
-        if (st.y < 0 || st.x < 0 || st.x > W) {
-            st.x = Math.random() * W;
-            st.y = H;
-        }
-        ctx.globalAlpha = 0.55;
-        ctx.fillRect(st.x, st.y, st.s, st.s);
+function calcularAngulos() {
+  var seg = segundosCivis + milissegundos / 1000;
+  var min = minutosCivis + seg / 60;
+  var hora = (horasCivis % 12) + min / 60;
+  anguloSegundo = (seg / 60) * Math.PI * 2 - Math.PI / 2;
+  anguloMinuto = (min / 60) * Math.PI * 2 - Math.PI / 2;
+  anguloHora = (hora / 12) * Math.PI * 2 - Math.PI / 2;
+}
+
+function escreverDigital() {
+  saidaDigital.textContent =
+    doisDigitos(horasCivis) + ':' +
+    doisDigitos(minutosCivis) + ':' +
+    doisDigitos(segundosCivis);
+}
+
+// Pulsação pelo performance.now(), amplitude ±2,5%. Não usa o ms do relógio.
+function fatorPulso() {
+  if (!pulsacaoLigada || movimentoReduzido) return 1;
+  return 1 + Math.sin(performance.now() * 0.0024) * 0.025;
+}
+
+function celulaDoRaio() {
+  var celula = raio * 0.031;
+  if (celula < 3.2) celula = 3.2;
+  if (celula > 6.5) celula = 6.5;
+  return celula;
+}
+
+function limparListas() {
+  estrelas.length = 0;
+  aro.length = 0;
+  tracos.length = 0;
+  ponteiroHora.length = 0;
+  ponteiroMinuto.length = 0;
+  ponteiroSegundo.length = 0;
+  for (var i = 0; i < 12; i++) gruposNumeros[i].length = 0;
+}
+
+function montarEstrelas() {
+  for (var i = 0; i < TOTAL_ESTRELAS; i++) {
+    estrelas.push({
+      x: aleatorioNoEixo(larguraCss),
+      y: aleatorioNoEixo(alturaCss),
+      tamanho: 0.7 + Math.random() * 1.5,
+      velocidade: 0.12 + Math.random() * 0.36,
+      deriva: (Math.random() - 0.5) * 0.12,
+      base: 0.22 + Math.random() * 0.5,
+      extra: 0,
+      fase: Math.random() * Math.PI * 2
     });
-    ctx.globalAlpha = 1;
+  }
+}
 
-    // Dial
-    dial.forEach((p,i) => {
-        const a = i/dial.length * Math.PI*2;
-        p.update(cx + Math.cos(a)*radius*pulse, cy + Math.sin(a)*radius*pulse);
-        p.draw(t.dial);
-    });
+function montarAro() {
+  var fator = fatorPulso();
+  var alcance = raio * fator;
+  for (var i = 0; i < TOTAL_ARO; i++) {
+    var ang = (i / TOTAL_ARO) * Math.PI * 2;
+    var tamanho = raio * 0.0072;
+    if (tamanho < 1.05) tamanho = 1.05;
+    if (tamanho > 1.65) tamanho = 1.65;
+    aro.push(criarParticula(
+      centroX + Math.cos(ang) * alcance,
+      centroY + Math.sin(ang) * alcance,
+      tamanho
+    ));
+  }
+}
 
-    // Numbers
-    numbers.forEach((p, i) => {
-        const a = ((i + 1) / 12) * Math.PI * 2 - Math.PI / 2;
-        p.update(cx + Math.cos(a) * radius * 0.78, cy + Math.sin(a) * radius * 0.78);
-        p.draw(t.dial);
-    });
+function atualizarAlvosAro() {
+  var fator = fatorPulso();
+  var alcance = raio * fator;
+  for (var i = 0; i < aro.length; i++) {
+    var ang = (i / TOTAL_ARO) * Math.PI * 2;
+    var p = aro[i];
+    p.alvoX = centroX + Math.cos(ang) * alcance;
+    p.alvoY = centroY + Math.sin(ang) * alcance;
+  }
+}
 
-    // Hands with glow
-    ctx.shadowBlur = 20;
-    ctx.shadowColor = t.glow;
+function montarTracos() {
+  var celula = celulaDoRaio();
+  var bordaNumero = raio * 0.73 + celula * 3.7;
+  var bordaAro = raio * 0.96;
+  var centro = (bordaNumero + bordaAro) * 0.5;
+  var meiaLonga = (bordaAro - bordaNumero) * 0.46;
+  if (meiaLonga < 3.2) meiaLonga = 3.2;
+  var meiaCurta = meiaLonga * 0.72;
+  for (var i = 0; i < TOTAL_TRACOS; i++) {
+    var ang = (i / TOTAL_TRACOS) * Math.PI * 2 - Math.PI / 2;
+    var longo = i % 5 === 0;
+    var p = criarParticula(
+      centroX + Math.cos(ang) * centro,
+      centroY + Math.sin(ang) * centro,
+      longo ? 1.35 : 1.05
+    );
+    p.longo = longo;
+    p.meia = longo ? meiaLonga : meiaCurta;
+    tracos.push(p);
+  }
+}
 
-    const ah = (h/12)*Math.PI*2 - Math.PI/2;
-    hHand.forEach((p,i) => {
-        const len = (i/hHand.length) * radius * 0.52;
-        p.update(cx + Math.cos(ah)*len, cy + Math.sin(ah)*len);
-        p.draw(t.h);
-    });
+// deslocamento -1 centra um glifo. 0 e 6 são os dois glifos em pé, com a coluna 5 vazia.
+function semearGlifo(grupo, linhas, ancoraX, ancoraY, celula, deslocamento) {
+  for (var linha = 0; linha < 7; linha++) {
+    var faixa = linhas[linha];
+    for (var coluna = 0; coluna < 5; coluna++) {
+      if (faixa.charAt(coluna) !== '#') continue;
+      var localX = deslocamento < 0
+        ? (coluna - 2) * celula
+        : (deslocamento + coluna - 5) * celula;
+      var localY = (linha - 3) * celula;
+      grupo.push(criarParticula(
+        ancoraX + localX,
+        ancoraY + localY,
+        celula * 0.47
+      ));
+    }
+  }
+}
 
-    const am = (m/60)*Math.PI*2 - Math.PI/2;
-    mHand.forEach((p,i) => {
-        const len = (i/mHand.length) * radius * 0.76;
-        p.update(cx + Math.cos(am)*len, cy + Math.sin(am)*len);
-        p.draw(t.m);
-    });
+function montarNumeros() {
+  var celula = celulaDoRaio();
+  var celulaDupla = celula * ESCALA_DUPLA;
+  var distAncora = raio * 0.73;
+  for (var n = 1; n <= 12; n++) {
+    var grupo = gruposNumeros[n - 1];
+    var ang = (n / 12) * Math.PI * 2 - Math.PI / 2;
+    var ancoraX = centroX + Math.cos(ang) * distAncora;
+    var ancoraY = centroY + Math.sin(ang) * distAncora;
+    if (n < 10) {
+      semearGlifo(grupo, GLIFO[n], ancoraX, ancoraY, celula, -1);
+    } else if (n === 10) {
+      semearGlifo(grupo, GLIFO[1], ancoraX, ancoraY, celulaDupla, 0);
+      semearGlifo(grupo, GLIFO[0], ancoraX, ancoraY, celulaDupla, 6);
+    } else if (n === 11) {
+      semearGlifo(grupo, GLIFO[1], ancoraX, ancoraY, celulaDupla, 0);
+      semearGlifo(grupo, GLIFO[1], ancoraX, ancoraY, celulaDupla, 6);
+    } else {
+      semearGlifo(grupo, GLIFO[1], ancoraX, ancoraY, celulaDupla, 0);
+      semearGlifo(grupo, GLIFO[2], ancoraX, ancoraY, celulaDupla, 6);
+    }
+  }
+}
 
-    const as = (s/60)*Math.PI*2 - Math.PI/2;
-    sHand.forEach((p,i) => {
-        const len = (i/sHand.length) * radius * 0.89;
-        p.update(cx + Math.cos(as)*len, cy + Math.sin(as)*len);
-        p.draw(t.s);
-    });
+function montarPonteiro(lista, quantidade, comprimento, angulo, base, ponta, escala) {
+  var c = Math.cos(angulo);
+  var s = Math.sin(angulo);
+  var interno = raio * 0.05;
+  var span = comprimento - interno;
+  for (var i = 0; i < quantidade; i++) {
+    var t = i / (quantidade - 1);
+    var dist = interno + span * t;
+    var tamanho = (base + (ponta - base) * t) * escala;
+    if (tamanho < 0.45) tamanho = 0.45;
+    lista.push(criarParticula(
+      centroX + c * dist,
+      centroY + s * dist,
+      tamanho
+    ));
+  }
+}
 
-    ctx.shadowBlur = 0;
+function atualizarAlvoPonteiro(lista, quantidade, comprimento, angulo) {
+  var c = Math.cos(angulo);
+  var s = Math.sin(angulo);
+  var interno = raio * 0.05;
+  var span = comprimento - interno;
+  for (var i = 0; i < quantidade; i++) {
+    var t = i / (quantidade - 1);
+    var dist = interno + span * t;
+    var p = lista[i];
+    p.alvoX = centroX + c * dist;
+    p.alvoY = centroY + s * dist;
+  }
+}
 
-    // Center
-    ctx.fillStyle = '#e0f2fe';
-    ctx.shadowBlur = 35;
-    ctx.shadowColor = t.glow;
+function montarPonteiros() {
+  var escala = raio / 200;
+  if (escala < 0.62) escala = 0.62;
+  if (escala > 1.2) escala = 1.2;
+  montarPonteiro(ponteiroHora, TOTAL_HORA, raio * 0.50, anguloHora, 4.1, 1.8, escala);
+  montarPonteiro(ponteiroMinuto, TOTAL_MINUTO, raio * 0.74, anguloMinuto, 2.55, 0.95, escala);
+  montarPonteiro(ponteiroSegundo, TOTAL_SEGUNDO, raio * 0.90, anguloSegundo, 1.25, 0.45, escala);
+}
+
+function construirMundo(w, h, proximoDpr) {
+  larguraCss = w;
+  alturaCss = h;
+  dpr = proximoDpr;
+  centroX = w * 0.5;
+  centroY = h * 0.5;
+  raio = Math.min(w, h) * 0.38;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#020306';
+  ctx.fillRect(0, 0, w, h);
+  lerInstante();
+  calcularAngulos();
+  limparListas();
+  montarEstrelas();
+  montarAro();
+  montarTracos();
+  montarNumeros();
+  montarPonteiros();
+  mundoPronto = true;
+}
+
+function aoRedimensionar() {
+  var w = palco.clientWidth;
+  var h = palco.clientHeight;
+  if (w < 280 || h < 280) return;
+  var proximoDpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (mundoPronto && w === larguraCss && h === alturaCss && proximoDpr === dpr) return;
+  construirMundo(w, h, proximoDpr);
+}
+
+// Estrela não usa a mola. Vento radial curto; o brilho extra decai sozinho.
+function atualizarEstrela(s) {
+  s.y -= s.velocidade;
+  s.x += s.deriva;
+  if (s.y < -6) {
+    s.y = alturaCss + 6;
+    s.x = aleatorioNoEixo(larguraCss);
+  }
+  if (s.x < -8) s.x = larguraCss - 4;
+  if (s.x > larguraCss + 8) s.x = 4;
+  if (pointer.active === true && movimentoReduzido === false) {
+    var dx = s.x - pointer.x;
+    var dy = s.y - pointer.y;
+    var dist = Math.hypot(dx, dy);
+    if (dist > 0 && dist < 100) {
+      var empurrao = ((100 - dist) / 100) * 7;
+      var inv = 1 / dist;
+      s.x += dx * inv * empurrao;
+      s.y += dy * inv * empurrao;
+      s.extra += 0.5;
+      if (s.extra > 1) s.extra = 1;
+    }
+  }
+  s.extra *= 0.9;
+}
+
+function integrarParticula(p) {
+  if (pointer.active === true && movimentoReduzido === false) {
+    var dx = p.x - pointer.x;
+    var dy = p.y - pointer.y;
+    var dist = Math.hypot(dx, dy);
+    var alcance = 150;
+    if (dist > 0 && dist < alcance) {
+      var queda = (alcance - dist) / alcance;
+      var distUsada = dist < 12 ? 12 : dist;
+      var intensidade = queda * 2.4;
+      if (intensidade > 1.75) intensidade = 1.75;
+      var inv = 1 / distUsada;
+      var impulsoRadial = intensidade * inv;
+      var impulsoOrbital = intensidade * 0.82 * inv;
+      p.vx += dx * impulsoRadial;
+      p.vy += dy * impulsoRadial;
+      p.vx += (-dy) * impulsoOrbital;
+      p.vy += dx * impulsoOrbital;
+    }
+  }
+  p.vx += (p.alvoX - p.x) * 0.07;
+  p.vy += (p.alvoY - p.y) * 0.07;
+  p.vx *= 0.80;
+  p.vy *= 0.80;
+  p.x += p.vx;
+  p.y += p.vy;
+  if (pointer.active === false) {
+    var faltaX = p.alvoX - p.x;
+    var faltaY = p.alvoY - p.y;
+    var distAlvo = Math.hypot(faltaX, faltaY);
+    var vel = Math.hypot(p.vx, p.vy);
+    if (vel < 0.04 && distAlvo < 0.25) {
+      p.x = p.alvoX;
+      p.y = p.alvoY;
+      p.vx = 0;
+      p.vy = 0;
+    }
+    if (Math.hypot(p.alvoX - p.x, p.alvoY - p.y) > 1.8 * raio) {
+      p.x = p.alvoX;
+      p.y = p.alvoY;
+      p.vx = 0;
+      p.vy = 0;
+    }
+  }
+}
+
+function integrarLista(lista) {
+  for (var i = 0; i < lista.length; i++) integrarParticula(lista[i]);
+}
+
+function integrarRelogio() {
+  integrarLista(aro);
+  integrarLista(tracos);
+  for (var g = 0; g < 12; g++) integrarLista(gruposNumeros[g]);
+  integrarLista(ponteiroHora);
+  integrarLista(ponteiroMinuto);
+  integrarLista(ponteiroSegundo);
+}
+
+function desenharEstrelas(agora) {
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = temaAtual.aro;
+  for (var i = 0; i < estrelas.length; i++) {
+    var s = estrelas[i];
+    var alpha = s.base + Math.sin(agora * 0.0015 + s.fase) * 0.06 + s.extra * 0.85;
+    if (alpha < 0.05) alpha = 0.05;
+    if (alpha > 1) alpha = 1;
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(s.x, s.y, s.tamanho, s.tamanho);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function desenharCirculos(lista) {
+  ctx.beginPath();
+  for (var i = 0; i < lista.length; i++) {
+    var p = lista[i];
+    ctx.moveTo(p.x + p.tamanho, p.y);
+    ctx.arc(p.x, p.y, p.tamanho, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
+function desenharAro() {
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = temaAtual.aro;
+  desenharCirculos(aro);
+  ctx.globalAlpha = 1;
+}
+
+function desenharTracos() {
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = temaAtual.aro;
+  ctx.lineCap = 'round';
+  for (var i = 0; i < tracos.length; i++) {
+    var p = tracos[i];
+    var dx = p.x - centroX;
+    var dy = p.y - centroY;
+    var dist = Math.hypot(dx, dy);
+    var inv = dist > 0.001 ? 1 / dist : 0;
+    var c = dx * inv;
+    var s = dy * inv;
+    ctx.globalAlpha = p.longo ? 0.92 : 0.48;
+    ctx.lineWidth = p.longo ? 2.15 : 1.15;
     ctx.beginPath();
-    ctx.arc(cx, cy, 11, 0, Math.PI*2);
-    ctx.fill();
-
-    requestAnimationFrame(animate);
+    ctx.moveTo(p.x - c * p.meia, p.y - s * p.meia);
+    ctx.lineTo(p.x + c * p.meia, p.y + s * p.meia);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 }
 
-document.getElementById('p').addEventListener('change', e => pulseEnabled = e.target.checked);
-document.getElementById('t').addEventListener('change', e => currentTheme = e.target.value);
+function desenharNumeros() {
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = temaAtual.aro;
+  ctx.beginPath();
+  for (var g = 0; g < 12; g++) {
+    var lista = gruposNumeros[g];
+    for (var i = 0; i < lista.length; i++) {
+      var p = lista[i];
+      ctx.moveTo(p.x + p.tamanho, p.y);
+      ctx.arc(p.x, p.y, p.tamanho, 0, Math.PI * 2);
+    }
+  }
+  ctx.fill();
+}
 
-resize();
-init();
-requestAnimationFrame(resize);
-animate();
+function desenharPonteiro(lista, cor, blur) {
+  ctx.fillStyle = cor;
+  ctx.shadowBlur = blur;
+  ctx.shadowColor = temaAtual.brilho;
+  desenharCirculos(lista);
+}
+
+function desenharCapsula() {
+  var rCap = raio * 0.034;
+  var rMiolo = rCap * 0.42;
+  if (rCap < 3) rCap = 3;
+  if (rMiolo < 1.2) rMiolo = 1.2;
+  ctx.shadowBlur = temaAtual.blur;
+  ctx.shadowColor = temaAtual.brilho;
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(centroX, centroY, rCap, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#020306';
+  ctx.beginPath();
+  ctx.arc(centroX, centroY, rMiolo, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function desenhar(agora) {
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(2, 3, 6, 0.18)';
+  ctx.fillRect(0, 0, larguraCss, alturaCss);
+  desenharEstrelas(agora);
+  desenharAro();
+  desenharTracos();
+  desenharNumeros();
+  desenharPonteiro(ponteiroHora, temaAtual.hora, temaAtual.blur);
+  desenharPonteiro(ponteiroMinuto, temaAtual.minuto, temaAtual.blur * 0.75);
+  desenharPonteiro(ponteiroSegundo, temaAtual.segundo, temaAtual.blur * 0.4);
+  desenharCapsula();
+  ctx.shadowBlur = 0;
+}
+
+function quadro() {
+  lerInstante();
+  escreverDigital();
+  if (!mundoPronto) return;
+  calcularAngulos();
+  atualizarAlvosAro();
+  atualizarAlvoPonteiro(ponteiroHora, TOTAL_HORA, raio * 0.50, anguloHora);
+  atualizarAlvoPonteiro(ponteiroMinuto, TOTAL_MINUTO, raio * 0.74, anguloMinuto);
+  atualizarAlvoPonteiro(ponteiroSegundo, TOTAL_SEGUNDO, raio * 0.90, anguloSegundo);
+  for (var i = 0; i < estrelas.length; i++) atualizarEstrela(estrelas[i]);
+  integrarRelogio();
+  desenhar(performance.now());
+}
+
+function loop() {
+  if (document.hidden) {
+    idLoop = 0;
+    return;
+  }
+  quadro();
+  idLoop = requestAnimationFrame(loop);
+}
+
+function garantirLoop() {
+  if (idLoop) return;
+  if (document.hidden) return;
+  idLoop = requestAnimationFrame(loop);
+}
+
+function moverPonteiro(evento) {
+  if (!mundoPronto) return;
+  var rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  pointer.x = (evento.clientX - rect.left) * (larguraCss / rect.width);
+  pointer.y = (evento.clientY - rect.top) * (larguraCss / rect.height);
+  pointer.active = true;
+}
+
+function soltarPonteiro() {
+  pointer.active = false;
+}
+
+function aplicarMovimentoReduzido() {
+  movimentoReduzido = consultaMovimento.matches;
+  if (movimentoReduzido) {
+    entradaPulsacao.checked = false;
+    pulsacaoLigada = false;
+    pointer.active = false;
+    return;
+  }
+  pulsacaoLigada = entradaPulsacao.checked;
+}
+
+entradaPulsacao.checked = !movimentoReduzido;
+pulsacaoLigada = entradaPulsacao.checked;
+
+entradaPulsacao.addEventListener('change', function () {
+  if (movimentoReduzido) {
+    entradaPulsacao.checked = false;
+    pulsacaoLigada = false;
+    return;
+  }
+  pulsacaoLigada = entradaPulsacao.checked;
+});
+
+entradaTema.addEventListener('change', function () {
+  temaAtual = TEMAS[entradaTema.value] || TEMAS.neon;
+});
+
+if (consultaMovimento.addEventListener) {
+  consultaMovimento.addEventListener('change', aplicarMovimentoReduzido);
+} else if (consultaMovimento.addListener) {
+  consultaMovimento.addListener(aplicarMovimentoReduzido);
+}
+
+canvas.addEventListener('pointermove', moverPonteiro);
+canvas.addEventListener('pointerdown', function (evento) {
+  if (canvas.setPointerCapture) canvas.setPointerCapture(evento.pointerId);
+  moverPonteiro(evento);
+});
+canvas.addEventListener('pointerup', soltarPonteiro);
+canvas.addEventListener('pointerleave', soltarPonteiro);
+canvas.addEventListener('pointercancel', soltarPonteiro);
+canvas.addEventListener('mouseleave', soltarPonteiro);
+canvas.addEventListener('touchend', soltarPonteiro);
+canvas.addEventListener('touchmove', function (evento) {
+  evento.preventDefault();
+}, { passive: false });
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) {
+    if (idLoop) cancelAnimationFrame(idLoop);
+    idLoop = 0;
+    return;
+  }
+  garantirLoop();
+});
+
+window.addEventListener('resize', aoRedimensionar);
+window.addEventListener('load', aoRedimensionar);
+var observador = new ResizeObserver(aoRedimensionar);
+observador.observe(palco);
+aoRedimensionar();
+garantirLoop();
 </script>
 </body>
 </html>
