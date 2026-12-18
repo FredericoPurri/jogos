@@ -329,7 +329,7 @@
       <!-- Tela de início -->
       <div id="start-overlay" class="overlay">
         <h2>SPACE INVADERS</h2>
-        <p>Defenda a Terra dos invasores alienígenas! Destrua todas as fileiras e avance pelas ondas.</p>
+        <p>Defenda a Terra dos invasores alienígenas! Destrua todas as fileiras e avance pelas ondas. Um OVNI cruza o topo de vez em quando — a pontuação dele varia.</p>
         <p><kbd>←</kbd> <kbd>→</kbd> mover &nbsp; <kbd>Espaço</kbd> atirar</p>
         <button class="btn" id="start-btn">Iniciar Jogo</button>
       </div>
@@ -361,6 +361,7 @@
 
     <p id="instructions">
       Use as setas para mover e <kbd>Espaço</kbd> para atirar. Em celular, use os botões abaixo.
+      O OVNI que cruza o topo vale pontos variáveis.
     </p>
   </div>
 
@@ -433,10 +434,16 @@
 
     // Movimento do grupo de aliens
     let alienDir = 1;       // 1 = direita, -1 = esquerda
-    let alienStepDown = 0;  // pixels para descer ao bater na borda
     let alienSpeed = 1;     // velocidade horizontal base
     let alienMoveTimer = 0; // contador de frames entre movimentos
     let alienShootTimer = 0;
+    let awardedWaveBonus = 0; // onda que já recebeu o bônus (evita somar duas vezes)
+    let invuln = 0;
+
+    let ufo = null;
+    let ufoTimer = 0;
+    let scorePop = null;
+    const UFO_POINTS = [50, 100, 150, 200, 300];
 
     // Teclas pressionadas
     const keys = { left: false, right: false, fire: false };
@@ -476,6 +483,8 @@
     function sfxStep()    { playBeep(60 + Math.random() * 20, 0.04, 'square', 0.04); }
     function sfxWave()    { playBeep(440, 0.1); setTimeout(() => playBeep(660, 0.15), 100); }
     function sfxDeath()   { playBeep(300, 0.15); setTimeout(() => playBeep(150, 0.25), 120); }
+    function sfxUfo()     { playBeep(240, 0.1, 'square', 0.05); }
+    function sfxUfoHit()  { playBeep(880, 0.09, 'square', 0.07); }
 
     // ===== Persistência (localStorage) =====
     function loadHighScore() {
@@ -522,6 +531,7 @@
 
     // ===== Desenho do Jogador =====
     function drawPlayer() {
+      if (invuln > 0 && (animFrame & 8) === 0) return;
       const { x, y, w, h } = player;
       ctx.save();
       ctx.translate(x + w / 2, y + h / 2);
@@ -638,18 +648,17 @@
       const blocks = [];
       const blockSize = 4;
       // Formato clássico de escudo em pixels
+      // Todas as linhas com a mesma largura — senão as pernas ficam tortas e o tiro vaza.
       const pattern = [
-        '    XXXX    ',
         '  XXXXXXXX  ',
         ' XXXXXXXXXX ',
         'XXXXXXXXXXXX',
         'XXXXXXXXXXXX',
         'XXXXXXXXXXXX',
-        'XXX XX XX XXX',
-        'XX  XX XX  XX',
-        'X   XX XX   X',
-        '    XX XX    ',
-        '    XX XX    '
+        'XXXXXXXXXXXX',
+        'XXXX    XXXX',
+        'XXX      XXX',
+        'XX        XX'
       ];
 
       for (let r = 0; r < pattern.length; r++) {
@@ -716,7 +725,6 @@
 
       // Velocidade aumenta com a onda e diminui com aliens restantes
       alienDir = 1;
-      alienStepDown = 0;
       alienSpeed = 0.8 + wave * 0.15;
       alienMoveTimer = 0;
       alienShootTimer = 0;
@@ -733,7 +741,8 @@
         y: player.y,
         w: BULLET_W,
         h: BULLET_H,
-        speed: -PLAYER_BULLET_SPEED
+        speed: -PLAYER_BULLET_SPEED,
+        wave
       });
       fireCooldown = 20;
       sfxShoot();
@@ -758,7 +767,8 @@
         y: shooter.y + shooter.h,
         w: BULLET_W,
         h: BULLET_H,
-        speed: ALIEN_BULLET_SPEED + wave * 0.3
+        speed: ALIEN_BULLET_SPEED + wave * 0.3,
+        wave
       });
     }
 
@@ -788,6 +798,7 @@
 
     // ===== Atualização do Jogador =====
     function updatePlayer() {
+      if (invuln > 0) invuln--;
       if (keys.left)  player.x -= PLAYER_SPEED;
       if (keys.right) player.x += PLAYER_SPEED;
       player.x = Math.max(10, Math.min(CANVAS_W - player.w - 10, player.x));
@@ -796,55 +807,62 @@
       if (fireCooldown > 0) fireCooldown--;
     }
 
+    function invadersReachedPlayer(list) {
+      for (const a of list) {
+        if (a.y + a.h >= player.y) return true;
+      }
+      return false;
+    }
+
+    /** Invasor encostado no abrigo come os blocos — não atravessa a base intacta. */
+    function invadersEatShields(list) {
+      for (const a of list) {
+        for (const shield of shields) {
+          for (const block of shield.blocks) {
+            if (!block.alive) continue;
+            if (rectsOverlap(a, block)) block.alive = false;
+          }
+        }
+      }
+    }
+
     // ===== Movimento dos Aliens =====
     function updateAliens() {
       const aliveAliens = aliens.filter(a => a.alive);
       if (aliveAliens.length === 0) return;
 
-      // Velocidade aumenta conforme aliens são destruídos
+      // Intervalo cai conforme sobram menos invasores (a formação acelera).
       const speedBoost = 1 + (ALIEN_ROWS * ALIEN_COLS - aliveAliens.length) * 0.02;
       const moveInterval = Math.max(4, Math.floor(30 / (alienSpeed * speedBoost)));
 
       alienMoveTimer++;
-      if (alienMoveTimer < moveInterval) return;
-      alienMoveTimer = 0;
+      if (alienMoveTimer >= moveInterval) {
+        alienMoveTimer = 0;
 
-      // Verifica se precisa descer e inverter direção
-      if (alienStepDown > 0) {
-        for (const a of aliveAliens) a.y += alienStepDown;
-        alienStepDown = 0;
-        sfxStep();
-        return;
-      }
-
-      // Calcula limites do grupo
-      let minX = Infinity, maxX = -Infinity;
-      for (const a of aliveAliens) {
-        minX = Math.min(minX, a.x);
-        maxX = Math.max(maxX, a.x + a.w);
-      }
-
-      const margin = 20;
-      if ((alienDir === 1 && maxX >= CANVAS_W - margin) ||
-          (alienDir === -1 && minX <= margin)) {
-        alienDir *= -1;
-        alienStepDown = 14;
-      } else {
-        for (const a of aliveAliens) a.x += alienDir * 10;
-      }
-
-      // Alterna frame de animação
-      for (const a of aliveAliens) a.frame = 1 - a.frame;
-
-      sfxStep();
-
-      // Verifica se aliens chegaram muito perto do jogador
-      for (const a of aliveAliens) {
-        if (a.y + a.h >= player.y) {
-          triggerGameOver();
-          return;
+        let minX = Infinity, maxX = -Infinity;
+        for (const a of aliveAliens) {
+          minX = Math.min(minX, a.x);
+          maxX = Math.max(maxX, a.x + a.w);
         }
+
+        const margin = 20;
+        const step = 10;
+        const nextMin = minX + alienDir * step;
+        const nextMax = maxX + alienDir * step;
+        // Na borda, desce neste mesmo passo. Só inverter deixava a formação parada na parede.
+        if (nextMin <= margin || nextMax >= CANVAS_W - margin) {
+          alienDir *= -1;
+          for (const a of aliveAliens) a.y += 14;
+        } else {
+          for (const a of aliveAliens) a.x += alienDir * step;
+        }
+
+        for (const a of aliveAliens) a.frame = 1 - a.frame;
+        sfxStep();
       }
+
+      invadersEatShields(aliveAliens);
+      if (invadersReachedPlayer(aliveAliens)) triggerGameOver();
     }
 
     // ===== Aliens atiram =====
@@ -865,80 +883,104 @@
 
     // ===== Atualização de Balas =====
     function updateBullets() {
-      // Balas do jogador
+      // Bala de outra onda (fantasma) é descartada antes de andar ou pontuar.
       playerBullets = playerBullets.filter(b => {
+        if (b.wave !== wave) return false;
         b.y += b.speed;
         return b.y + b.h > 0;
       });
 
-      // Balas alienígenas
       alienBullets = alienBullets.filter(b => {
+        if (b.wave !== wave) return false;
         b.y += b.speed;
         return b.y < CANVAS_H;
       });
     }
 
+    function frontBottom(obj) {
+      return obj.y + obj.h;
+    }
+
     // ===== Detecção de Colisões =====
     function checkCollisions() {
-      // Balas do jogador vs aliens
+      // A bala é mais alta que o vão entre fileiras e que o bloco do abrigo:
+      // o primeiro do array é o de cima, não o que a bala acerta primeiro.
       for (let i = playerBullets.length - 1; i >= 0; i--) {
         const bullet = playerBullets[i];
-        let hit = false;
-
-        for (const alien of aliens) {
-          if (!alien.alive) continue;
-          if (rectsOverlap(bullet, alien)) {
-            alien.alive = false;
-            score += ALIEN_POINTS[alien.row];
-            scoreDisplay.textContent = score;
-            playerBullets.splice(i, 1);
-            sfxExplode();
-            hit = true;
-            break;
-          }
-        }
-        if (hit) continue;
-
-        // Balas do jogador vs escudos
-        for (const shield of shields) {
-          for (const block of shield.blocks) {
-            if (!block.alive) continue;
-            if (rectsOverlap(bullet, block)) {
-              block.alive = false;
-              playerBullets.splice(i, 1);
-              sfxHit();
-              break;
-            }
-          }
-        }
-      }
-
-      // Balas alienígenas vs jogador e escudos
-      for (let i = alienBullets.length - 1; i >= 0; i--) {
-        const bullet = alienBullets[i];
-        let removed = false;
-
-        if (rectsOverlap(bullet, player)) {
-          alienBullets.splice(i, 1);
-          playerHit();
-          removed = true;
+        if (bullet.wave !== wave) {
+          playerBullets.splice(i, 1);
           continue;
         }
 
-        if (removed) continue;
+        let bestAlien = null;
+        for (const alien of aliens) {
+          if (!alien.alive || !rectsOverlap(bullet, alien)) continue;
+          if (!bestAlien || frontBottom(alien) > frontBottom(bestAlien)) bestAlien = alien;
+        }
 
+        let bestBlock = null;
         for (const shield of shields) {
           for (const block of shield.blocks) {
-            if (!block.alive) continue;
-            if (rectsOverlap(bullet, block)) {
-              block.alive = false;
-              alienBullets.splice(i, 1);
-              sfxHit();
-              removed = true;
-              break;
-            }
+            if (!block.alive || !rectsOverlap(bullet, block)) continue;
+            if (!bestBlock || frontBottom(block) > frontBottom(bestBlock)) bestBlock = block;
           }
-          if (removed) break;
+        }
+
+        const alienFront = bestAlien ? frontBottom(bestAlien) : -1;
+        const blockFront = bestBlock ? frontBottom(bestBlock) : -1;
+
+        if (bestBlock && blockFront >= alienFront) {
+          bestBlock.alive = false;
+          playerBullets.splice(i, 1);
+          sfxHit();
+          continue;
+        }
+
+        if (bestAlien) {
+          bestAlien.alive = false;
+          score += ALIEN_POINTS[bestAlien.row];
+          scoreDisplay.textContent = score;
+          playerBullets.splice(i, 1);
+          sfxExplode();
+          continue;
+        }
+
+        if (ufo && rectsOverlap(bullet, ufo)) {
+          const pts = ufo.points;
+          score += pts;
+          scoreDisplay.textContent = score;
+          scorePop = { x: ufo.x + ufo.w / 2, y: ufo.y, text: '+' + pts, life: 50 };
+          ufo = null;
+          ufoTimer = 0;
+          playerBullets.splice(i, 1);
+          sfxUfoHit();
+        }
+      }
+
+      for (let i = alienBullets.length - 1; i >= 0; i--) {
+        const bullet = alienBullets[i];
+        if (!bullet || bullet.wave !== wave) {
+          alienBullets.splice(i, 1);
+          continue;
+        }
+
+        if (invuln <= 0 && rectsOverlap(bullet, player)) {
+          alienBullets.splice(i, 1);
+          playerHit();
+          break;
+        }
+
+        let bestBlock = null;
+        for (const shield of shields) {
+          for (const block of shield.blocks) {
+            if (!block.alive || !rectsOverlap(bullet, block)) continue;
+            if (!bestBlock || block.y < bestBlock.y) bestBlock = block;
+          }
+        }
+        if (bestBlock) {
+          bestBlock.alive = false;
+          alienBullets.splice(i, 1);
+          sfxHit();
         }
       }
     }
@@ -948,29 +990,33 @@
       lives--;
       livesDisplay.textContent = lives;
       sfxDeath();
-
-      // Limpa balas alienígenas
-      alienBullets = [];
+      // Esvazia o mesmo array — trocar a referência no meio do loop quebrava o jogo.
+      alienBullets.length = 0;
 
       if (lives <= 0) {
         triggerGameOver();
       } else {
-        // Reposiciona jogador no centro
         player.x = (CANVAS_W - PLAYER_W) / 2;
+        invuln = 90;
       }
     }
 
     // ===== Verifica vitória da onda =====
     function checkWaveClear() {
-      const aliveAliens = aliens.filter(a => a.alive);
-      if (aliveAliens.length === 0) {
-        gameState = 'waveClear';
-        sfxWave();
-        waveMsg.textContent = `Onda ${wave} concluída! Bônus: +${wave * 100} pontos`;
-        score += wave * 100;
-        scoreDisplay.textContent = score;
-        waveOverlay.classList.remove('hidden');
-      }
+      if (gameState !== 'playing') return;
+      if (awardedWaveBonus === wave) return;
+      if (aliens.some(a => a.alive)) return;
+
+      awardedWaveBonus = wave;
+      gameState = 'waveClear';
+      playerBullets = [];
+      alienBullets = [];
+      sfxWave();
+      const bonus = wave * 100;
+      waveMsg.textContent = `Onda ${wave} concluída! Bônus: +${bonus} pontos`;
+      score += bonus;
+      scoreDisplay.textContent = score;
+      waveOverlay.classList.remove('hidden');
     }
 
     // ===== Game Over =====
@@ -995,6 +1041,11 @@
       player.y = PLAYER_Y;
       playerBullets = [];
       alienBullets = [];
+      awardedWaveBonus = 0;
+      invuln = 0;
+      ufo = null;
+      ufoTimer = 0;
+      scorePop = null;
       initAliens();
       initShields();
       createStars();
@@ -1009,11 +1060,76 @@
       waveDisplay.textContent = wave;
       playerBullets = [];
       alienBullets = [];
+      ufo = null;
+      ufoTimer = 0;
+      scorePop = null;
+      invuln = 0;
       initAliens();
       // Escudos não são restaurados — dificuldade aumenta
       player.x = (CANVAS_W - PLAYER_W) / 2;
       gameState = 'playing';
       waveOverlay.classList.add('hidden');
+    }
+
+    function spawnUfo() {
+      const fromLeft = Math.random() < 0.5;
+      ufo = {
+        x: fromLeft ? -48 : CANVAS_W + 8,
+        y: 34,
+        w: 42,
+        h: 16,
+        dir: fromLeft ? 1 : -1,
+        speed: 2.4 + wave * 0.12,
+        points: UFO_POINTS[Math.floor(Math.random() * UFO_POINTS.length)]
+      };
+      ufoTimer = 0;
+      sfxUfo();
+    }
+
+    function updateUfo() {
+      if (!ufo) {
+        ufoTimer++;
+        if (ufoTimer > 420 && Math.random() < 0.015) spawnUfo();
+        if (!ufo && ufoTimer > 1100) spawnUfo();
+        return;
+      }
+      ufo.x += ufo.dir * ufo.speed;
+      if ((ufo.dir === 1 && ufo.x > CANVAS_W + 20) ||
+          (ufo.dir === -1 && ufo.x + ufo.w < -20)) {
+        ufo = null;
+        ufoTimer = 0;
+      }
+    }
+
+    function drawUfo() {
+      if (!ufo) return;
+      const { x, y, w, h } = ufo;
+      ctx.save();
+      ctx.fillStyle = '#ffd93b';
+      ctx.shadowColor = '#ffd93b';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h * 0.55, w / 2, h * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff4b0';
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h * 0.35, w * 0.28, h * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawScorePop() {
+      if (!scorePop) return;
+      scorePop.life--;
+      scorePop.y -= 0.6;
+      ctx.save();
+      ctx.fillStyle = '#ffd93b';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(scorePop.text, scorePop.x, scorePop.y);
+      ctx.restore();
+      if (scorePop.life <= 0) scorePop = null;
     }
 
     // ===== Loop Principal =====
@@ -1022,9 +1138,12 @@
 
       updatePlayer();
       updateAliens();
+      if (gameState !== 'playing') return;
+      updateUfo();
       updateAlienShooting();
       updateBullets();
       checkCollisions();
+      if (gameState !== 'playing') return;
       checkWaveClear();
     }
 
@@ -1043,11 +1162,13 @@
       ctx.stroke();
 
       drawShields();
+      drawUfo();
       for (const alien of aliens) {
         if (alien.alive) drawAlien(alien);
       }
       drawBullets();
       drawPlayer();
+      drawScorePop();
     }
 
     function gameLoop(timestamp) {

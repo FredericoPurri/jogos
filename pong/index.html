@@ -355,6 +355,7 @@
     let gameState = 'menu';   // menu | playing | paused | win
     let gameMode  = '1p';     // '1p' | '2p'
     let animId    = null;
+    let suppressPauseClick = false; // Espaço no botão focado não pode pausar duas vezes
 
     // Dimensões lógicas do canvas (proporção 4:3)
     const LOGICAL_W = 800;
@@ -467,11 +468,20 @@
 
     // ===== Inicialização de Partida =====
     function resetBall(direction = 1) {
-      ball.x  = LOGICAL_W / 2;
-      ball.y  = LOGICAL_H / 2;
-      const angle = (Math.random() * Math.PI / 3) - Math.PI / 6; // ±30°
-      ball.dx = direction * BALL_SPEED_INIT * Math.cos(angle);
-      ball.dy = BALL_SPEED_INIT * Math.sin(angle);
+      ball.x = LOGICAL_W / 2;
+      ball.y = LOGICAL_H / 2;
+      // Ângulo nunca é 0: saque horizontal eterno (e dy/dx não finitos) travava o rally
+      const dir = direction < 0 ? -1 : 1;
+      const minA = 0.25;
+      const maxA = Math.PI / 6;
+      const angle = (minA + Math.random() * (maxA - minA)) * (Math.random() < 0.5 ? -1 : 1);
+      const speed = BALL_SPEED_INIT;
+      ball.dx = dir * speed * Math.cos(angle);
+      ball.dy = speed * Math.sin(angle);
+      if (!Number.isFinite(ball.dx) || !Number.isFinite(ball.dy) || ball.dx === 0 || ball.dy === 0) {
+        ball.dx = dir * 4.6;
+        ball.dy = 1.9 * (Math.random() < 0.5 ? -1 : 1);
+      }
     }
 
     function resetPaddles() {
@@ -508,6 +518,7 @@
 
     // ===== Lógica da IA =====
     function updateAI() {
+      if (!Number.isFinite(ball.y) || !Number.isFinite(ball.dx) || !Number.isFinite(paddle2.y)) return;
       const paddleCenter = paddle2.y + paddle2.h / 2;
       const ballCenter   = ball.y;
       const targetY = ballCenter - paddle2.h / 2;
@@ -524,8 +535,15 @@
         paddle2.y += Math.sign(diff) * Math.min(Math.abs(diff), AI_SPEED * 0.5);
       }
 
-      // Limitar dentro do canvas
-      paddle2.y = Math.max(0, Math.min(LOGICAL_H - paddle2.h, paddle2.y));
+      clampPaddle(paddle2);
+    }
+
+    // NaN atravessa Math.min/Math.max e a raquete some da quadra
+    function clampPaddle(paddle) {
+      const maxY = LOGICAL_H - paddle.h;
+      if (!Number.isFinite(paddle.y)) paddle.y = maxY / 2;
+      else if (paddle.y < 0) paddle.y = 0;
+      else if (paddle.y > maxY) paddle.y = maxY;
     }
 
     // ===== Atualização de Entidades =====
@@ -547,54 +565,81 @@
         paddle1.y = touchY - paddle1.h / 2;
       }
 
-      // Limitar raquetes
-      paddle1.y = Math.max(0, Math.min(LOGICAL_H - paddle1.h, paddle1.y));
-      if (gameMode === '2p') {
-        paddle2.y = Math.max(0, Math.min(LOGICAL_H - paddle2.h, paddle2.y));
-      }
+      clampPaddle(paddle1);
+      clampPaddle(paddle2);
+    }
+
+    // Bola é um ponto; a raquete cresce um raio. Varre o passo pra não atravessar.
+    function ballMeetsPaddle(paddle, prevX, prevY, approach) {
+      if (approach < 0 && ball.dx >= 0) return false;
+      if (approach > 0 && ball.dx <= 0) return false;
+      if (approach < 0 && prevX + ball.r < paddle.x) return false;
+      if (approach > 0 && prevX - ball.r > paddle.x + paddle.w) return false;
+
+      const left = paddle.x - ball.r;
+      const right = paddle.x + paddle.w + ball.r;
+      const top = paddle.y - ball.r;
+      const bottom = paddle.y + paddle.h + ball.r;
+      let t0 = 0;
+      let t1 = 1;
+      const dx = ball.x - prevX;
+      const dy = ball.y - prevY;
+      const slab = (p, d, min, max) => {
+        if (Math.abs(d) < 1e-9) return p >= min && p <= max;
+        let a = (min - p) / d;
+        let b = (max - p) / d;
+        if (a > b) { const s = a; a = b; b = s; }
+        if (a > t0) t0 = a;
+        if (b < t1) t1 = b;
+        return t0 <= t1;
+      };
+      if (!slab(prevX, dx, left, right) || !slab(prevY, dy, top, bottom)) return false;
+      if (t1 < 0 || t0 > 1) return false;
+      const t = Math.max(0, Math.min(1, t0));
+      ball.y = prevY + dy * t;
+      return true;
     }
 
     function updateBall() {
+      // NaN ou eixo zerado: saque de novo em vez de bola parada / horizontal eterna
+      if (!Number.isFinite(ball.x) || !Number.isFinite(ball.y) || !Number.isFinite(ball.dx) || !Number.isFinite(ball.dy) || ball.dx === 0 || ball.dy === 0) {
+        resetBall(ball.dx < 0 ? -1 : 1);
+        return;
+      }
+
+      const prevX = ball.x;
+      const prevY = ball.y;
       ball.x += ball.dx;
       ball.y += ball.dy;
 
-      // Colisão com topo/fundo
-      if (ball.y - ball.r <= 0 || ball.y + ball.r >= LOGICAL_H) {
-        ball.dy *= -1;
-        ball.y = Math.max(ball.r, Math.min(LOGICAL_H - ball.r, ball.y));
-        soundPaddleHit();
-      }
-
-      // Colisão com raquete 1 (esquerda)
-      if (
-        ball.dx < 0 &&
-        ball.x - ball.r <= paddle1.x + paddle1.w &&
-        ball.x + ball.r >= paddle1.x &&
-        ball.y >= paddle1.y &&
-        ball.y <= paddle1.y + paddle1.h
-      ) {
+      let hitPaddle = false;
+      if (ballMeetsPaddle(paddle1, prevX, prevY, -1)) {
         handlePaddleCollision(paddle1, 1);
-      }
-
-      // Colisão com raquete 2 (direita)
-      if (
-        ball.dx > 0 &&
-        ball.x + ball.r >= paddle2.x &&
-        ball.x - ball.r <= paddle2.x + paddle2.w &&
-        ball.y >= paddle2.y &&
-        ball.y <= paddle2.y + paddle2.h
-      ) {
+        hitPaddle = true;
+      } else if (ballMeetsPaddle(paddle2, prevX, prevY, 1)) {
         handlePaddleCollision(paddle2, -1);
+        hitPaddle = true;
       }
 
-      // Ponto marcado — bola saiu pela esquerda (J2 pontua)
-      if (ball.x - ball.r < 0) {
-        scorePoint(2);
+      // Só inverte se ainda estiver indo contra a parede (evita ficar preso no dy = 0)
+      if (ball.y - ball.r <= 0 && ball.dy <= 0) {
+        ball.dy = Math.abs(ball.dy);
+        if (!(ball.dy > 0.35)) ball.dy = 0.35;
+        ball.y = ball.r;
+        if (!hitPaddle) soundPaddleHit();
+      } else if (ball.y + ball.r >= LOGICAL_H && ball.dy >= 0) {
+        ball.dy = -Math.abs(ball.dy);
+        if (!(ball.dy < -0.35)) ball.dy = -0.35;
+        ball.y = LOGICAL_H - ball.r;
+        if (!hitPaddle) soundPaddleHit();
       }
-      // Ponto marcado — bola saiu pela direita (J1 pontua)
-      if (ball.x + ball.r > LOGICAL_W) {
-        scorePoint(1);
-      }
+      if (ball.y < ball.r) ball.y = ball.r;
+      else if (ball.y > LOGICAL_H - ball.r) ball.y = LOGICAL_H - ball.r;
+
+      // Rebatida e gol no mesmo frame contavam ponto fantasma; um lado só
+      if (hitPaddle || gameState !== 'playing') return;
+      if (ball.x - ball.r <= 0) scorePoint(2);
+      else if (ball.x + ball.r >= LOGICAL_W) scorePoint(1);
     }
 
     /**
@@ -603,29 +648,40 @@
      * @param {number} dir - Direção após colisão (1=direita, -1=esquerda)
      */
     function handlePaddleCollision(paddle, dir) {
-      // Posição relativa na raquete (-1 a 1)
-      const relativeY = (ball.y - (paddle.y + paddle.h / 2)) / (paddle.h / 2);
-      const maxAngle = Math.PI / 3; // 60°
-      const angle = relativeY * maxAngle;
+      const half = paddle.h / 2 || 1;
+      let relativeY = (ball.y - (paddle.y + half)) / half;
+      if (!Number.isFinite(relativeY)) relativeY = 0;
+      relativeY = Math.max(-1, Math.min(1, relativeY));
 
-      // Aumentar velocidade gradualmente
-      const speed = Math.min(
-        Math.sqrt(ball.dx ** 2 + ball.dy ** 2) * 1.05,
-        BALL_SPEED_INIT * 2.5
-      );
+      // Centro não pode zerar dy — senão a bola fica horizontal para sempre
+      const maxAngle = Math.PI / 3;
+      const minAngle = 0.22;
+      const sign = relativeY < 0 ? -1 : relativeY > 0 ? 1 : (ball.dy < 0 ? -1 : ball.dy > 0 ? 1 : (Math.random() < 0.5 ? -1 : 1));
+      const angle = sign * (minAngle + (maxAngle - minAngle) * Math.abs(relativeY));
 
-      ball.dx = dir * speed * Math.cos(angle);
+      let speed = Math.hypot(ball.dx, ball.dy) * 1.05;
+      if (!Number.isFinite(speed) || speed < BALL_SPEED_INIT) speed = BALL_SPEED_INIT;
+      if (speed > BALL_SPEED_INIT * 2.5) speed = BALL_SPEED_INIT * 2.5;
+
+      const out = dir < 0 ? -1 : 1;
+      ball.dx = out * speed * Math.cos(angle);
       ball.dy = speed * Math.sin(angle);
+      if (!Number.isFinite(ball.dx) || !Number.isFinite(ball.dy) || ball.dx === 0 || ball.dy === 0) {
+        ball.dx = out * speed * Math.cos(minAngle);
+        ball.dy = sign * speed * Math.sin(minAngle);
+      }
 
-      // Reposicionar bola para evitar re-colisão
-      if (dir > 0) ball.x = paddle.x + paddle.w + ball.r;
-      else         ball.x = paddle.x - ball.r;
+      if (out > 0) ball.x = paddle.x + paddle.w + ball.r + 0.5;
+      else ball.x = paddle.x - ball.r - 0.5;
+      if (ball.y < ball.r) ball.y = ball.r;
+      else if (ball.y > LOGICAL_H - ball.r) ball.y = LOGICAL_H - ball.r;
 
       soundPaddleHit();
     }
 
     /** Registra ponto e verifica vitória */
     function scorePoint(player) {
+      if (gameState !== 'playing') return;
       soundScore();
       if (player === 1) score1++;
       else score2++;
@@ -752,25 +808,44 @@
     // ===== Conversão de Coordenadas Touch =====
     function getCanvasTouchY(clientY) {
       const rect = canvas.getBoundingClientRect();
-      const scaleY = LOGICAL_H / rect.height;
-      return (clientY - rect.top) * scaleY;
+      if (!(rect.height > 0) || !Number.isFinite(clientY)) return LOGICAL_H / 2;
+      const y = (clientY - rect.top) * (LOGICAL_H / rect.height);
+      return Number.isFinite(y) ? y : LOGICAL_H / 2;
     }
 
     // ===== Event Listeners =====
 
     // Teclado
-    window.addEventListener('keydown', (e) => {
-      keys[e.key] = true;
+    function setKey(e, down) {
+      if (!e.key) return;
+      keys[e.key] = down;
+      // Shift muda 'w'/'W' entre keydown e keyup e a raquete ficava grudada
+      if (e.key.length === 1) keys[e.key.toLowerCase()] = down;
+    }
 
-      // Pausar com Espaço
-      if (e.key === ' ' && (gameState === 'playing' || gameState === 'paused')) {
+    window.addEventListener('keydown', (e) => {
+      setKey(e, true);
+      const space = e.key === ' ' || e.code === 'Space';
+      if (space && (gameState === 'playing' || gameState === 'paused')) {
         e.preventDefault();
+        if (e.repeat) return;
+        suppressPauseClick = true;
         togglePause();
+      } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && gameState !== 'menu') {
+        e.preventDefault();
       }
     });
 
     window.addEventListener('keyup', (e) => {
-      keys[e.key] = false;
+      setKey(e, false);
+      if (e.key === ' ' || e.code === 'Space') {
+        setTimeout(() => { suppressPauseClick = false; }, 0);
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      for (const k in keys) keys[k] = false;
+      suppressPauseClick = false;
     });
 
     // Touch — controle da raquete J1
@@ -795,7 +870,14 @@
     // Botões do menu
     document.getElementById('btn-1p').addEventListener('click', () => startGame('1p'));
     document.getElementById('btn-2p').addEventListener('click', () => startGame('2p'));
-    document.getElementById('btn-pause').addEventListener('click', togglePause);
+    document.getElementById('btn-pause').addEventListener('click', (e) => {
+      if (suppressPauseClick) {
+        suppressPauseClick = false;
+        e.preventDefault();
+        return;
+      }
+      togglePause();
+    });
     document.getElementById('btn-restart').addEventListener('click', () => startGame(gameMode));
     document.getElementById('btn-menu').addEventListener('click', () => {
       gameState = 'menu';

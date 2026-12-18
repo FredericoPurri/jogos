@@ -581,6 +581,7 @@
     let history = [];      // Pilha para desfazer
     let selected = null;   // Seleção por clique { source, cards, cardIds }
     let dragState = null;  // Estado do arrastar-e-soltar
+    let autoCompleting = false;
 
     // Referências DOM
     const $ = (sel) => document.querySelector(sel);
@@ -680,6 +681,7 @@
         waste: deepClone(waste),
         score,
         moves,
+        elapsedSeconds,
         moveInfo
       });
       $('#btn-undo').disabled = false;
@@ -690,7 +692,7 @@
     }
 
     function undo() {
-      if (history.length === 0 || gameWon) return;
+      if (history.length === 0) return;
       const prev = history.pop();
       tableau = prev.tableau;
       foundations = prev.foundations;
@@ -698,10 +700,15 @@
       waste = prev.waste;
       score = prev.score;
       moves = prev.moves;
+      if (typeof prev.elapsedSeconds === 'number') elapsedSeconds = prev.elapsedSeconds;
+      gameWon = false;
+      autoCompleting = false;
+      $('#win-overlay').classList.remove('show');
       clearSelection();
       render();
       updateStats();
       $('#btn-undo').disabled = history.length === 0;
+      if (!timerInterval) startTimer();
     }
 
     /* ----- Inicialização e distribuição ----- */
@@ -712,6 +719,7 @@
       moves = 0;
       score = 0;
       gameWon = false;
+      autoCompleting = false;
       history = [];
       clearSelection();
       $('#btn-undo').disabled = true;
@@ -746,29 +754,72 @@
      * source: { type, index, cardIndex? }
      * dest: { type, index }
      */
-    function executeMove(source, dest, cards, scoreDelta = 0) {
-      pushHistory({ source, dest, cards: cards.map(c => c.id), scoreDelta });
+    /**
+     * A sequência tem de ser o topo da coluna, carta a carta.
+     * Índice velho (clique duplo depois do render) não remove outra carta.
+     */
+    function locateSource(source, cards) {
+      if (!cards || !cards.length) return null;
 
-      // Remove cartas da origem
       if (source.type === 'tableau') {
         const col = tableau[source.index];
-        col.splice(source.cardIndex, cards.length);
-        // Virar carta revelada se houver
-        if (col.length > 0 && !col[col.length - 1].faceUp) {
-          col[col.length - 1].faceUp = true;
-          scoreDelta += 5;
-        }
-      } else if (source.type === 'waste') {
-        waste.pop();
-      } else if (source.type === 'foundation') {
-        foundations[source.index].pop();
+        if (!col) return null;
+        const sameRun = (start) => cards.every((c, n) => col[start + n] === c);
+        let start = source.cardIndex;
+        if (!sameRun(start)) start = col.indexOf(cards[0]);
+        if (start < 0 || !sameRun(start)) return null;
+        if (start + cards.length !== col.length) return null;
+        if (cards.some((c) => !c.faceUp)) return null;
+        return { kind: 'tableau', col, start };
       }
 
-      // Adiciona no destino
+      if (source.type === 'waste') {
+        if (cards.length !== 1 || waste[waste.length - 1] !== cards[0]) return null;
+        return { kind: 'waste' };
+      }
+
+      if (source.type === 'foundation') {
+        const pile = foundations[source.index];
+        if (!pile || cards.length !== 1 || pile[pile.length - 1] !== cards[0]) return null;
+        return { kind: 'foundation', pile };
+      }
+
+      return null;
+    }
+
+    function executeMove(source, dest, cards, scoreDelta = 0) {
+      if (!cards || !cards.length || !dest) return false;
+
+      if (dest.type === 'foundation') {
+        if (cards.length !== 1 || !canPlaceOnFoundation(cards[0], dest.index)) return false;
+      } else if (dest.type === 'tableau') {
+        if (!canPlaceOnTableau(cards[0], dest.index)) return false;
+        if (source.type === 'tableau' && source.index === dest.index) return false;
+      } else {
+        return false;
+      }
+
+      const where = locateSource(source, cards);
+      if (!where) return false;
+
+      pushHistory({ source, dest, cards: cards.map(c => c.id), scoreDelta });
+
+      if (where.kind === 'tableau') {
+        where.col.splice(where.start, cards.length);
+        if (where.col.length > 0 && !where.col[where.col.length - 1].faceUp) {
+          where.col[where.col.length - 1].faceUp = true;
+          scoreDelta += 5;
+        }
+      } else if (where.kind === 'waste') {
+        waste.pop();
+      } else {
+        where.pile.pop();
+      }
+
       if (dest.type === 'tableau') {
         tableau[dest.index].push(...cards);
-      } else if (dest.type === 'foundation') {
-        foundations[dest.index].push(cards[cards.length - 1]);
+      } else {
+        foundations[dest.index].push(cards[0]);
       }
 
       moves++;
@@ -776,6 +827,8 @@
       clearSelection();
       render();
       checkWin();
+      maybeAutoComplete();
+      return true;
     }
 
     /** Comprar cartas do estoque */
@@ -793,6 +846,7 @@
         clearSelection();
         render();
         updateStats();
+        maybeAutoComplete();
         return;
       }
 
@@ -808,6 +862,7 @@
       moves++;
       render();
       updateStats();
+      maybeAutoComplete();
     }
 
     /** Tenta mover carta(s) selecionadas para destino */
@@ -818,22 +873,16 @@
 
       if (destType === 'tableau') {
         const card = cards[0];
-        if (canPlaceOnTableau(card, destIndex)) {
+        if (card && canPlaceOnTableau(card, destIndex)) {
           let delta = 0;
           if (source.type === 'waste') delta = 5;
           if (source.type === 'foundation') delta = -15;
-          executeMove(source, { type: 'tableau', index: destIndex }, cards, delta);
-          return true;
+          return executeMove(source, { type: 'tableau', index: destIndex }, cards, delta);
         }
       } else if (destType === 'foundation' && cards.length === 1) {
         const card = cards[0];
-        if (canPlaceOnFoundation(card, destIndex)) {
-          let delta = 10;
-          if (source.type === 'tableau') {
-            // Verificar se revelou carta (calculado em executeMove)
-          }
-          executeMove(source, { type: 'foundation', index: destIndex }, cards, delta);
-          return true;
+        if (card && canPlaceOnFoundation(card, destIndex)) {
+          return executeMove(source, { type: 'foundation', index: destIndex }, cards, 10);
         }
       }
       return false;
@@ -841,14 +890,10 @@
 
     /** Auto-mover para fundação (duplo clique ou botão) */
     function autoMoveCard(card, source) {
-      if (!card.faceUp || gameWon) return false;
+      if (!card || !card.faceUp || gameWon) return false;
       const fi = foundationIndexFor(card);
-      if (canPlaceOnFoundation(card, fi)) {
-        const cards = [card];
-        executeMove(source, { type: 'foundation', index: fi }, cards, 10);
-        return true;
-      }
-      return false;
+      if (!canPlaceOnFoundation(card, fi)) return false;
+      return executeMove(source, { type: 'foundation', index: fi }, [card], 10);
     }
 
     /** Botão Auto: move todas as cartas possíveis para fundações */
@@ -861,8 +906,8 @@
         if (waste.length > 0) {
           const card = waste[waste.length - 1];
           const fi = foundationIndexFor(card);
-          if (canPlaceOnFoundation(card, fi)) {
-            autoMoveCard(card, { type: 'waste', index: 0 });
+          if (canPlaceOnFoundation(card, fi) &&
+              autoMoveCard(card, { type: 'waste', index: 0 })) {
             moved = true;
             continue;
           }
@@ -873,13 +918,69 @@
             const card = tableau[c][tableau[c].length - 1];
             if (card.faceUp) {
               const fi = foundationIndexFor(card);
-              if (canPlaceOnFoundation(card, fi)) {
-                autoMoveCard(card, { type: 'tableau', index: c, cardIndex: tableau[c].length - 1 });
+              if (canPlaceOnFoundation(card, fi) &&
+                  autoMoveCard(card, { type: 'tableau', index: c, cardIndex: tableau[c].length - 1 })) {
                 moved = true;
               }
             }
           }
         }
+      }
+    }
+
+    /** Estoque vazio e nenhuma carta fechada no tableau. */
+    function isAllFaceUp() {
+      if (stock.length > 0) return false;
+      for (let c = 0; c < 7; c++) {
+        if (tableau[c].some((card) => !card.faceUp)) return false;
+      }
+      return true;
+    }
+
+    /** Rei na fundação cedo demais prende a dama da cor oposta no tableau. */
+    function isSafeFoundationMove(card) {
+      const fi = foundationIndexFor(card);
+      if (!canPlaceOnFoundation(card, fi)) return false;
+      if (card.rank <= 2) return true;
+      const opposite = isRed(card.suit) ? ['spades', 'clubs'] : ['hearts', 'diamonds'];
+      return opposite.every((suit) => {
+        const pile = foundations[foundationIndexFor({ suit })];
+        const rank = pile.length ? pile[pile.length - 1].rank : 0;
+        return rank >= card.rank - 1;
+      });
+    }
+
+    /**
+     * Tudo virado: só move para a fundação o que já não serve no tableau.
+     * Menor valor primeiro.
+     */
+    function maybeAutoComplete() {
+      if (autoCompleting || gameWon || dragState || !isAllFaceUp()) return;
+      autoCompleting = true;
+      try {
+        let guard = 0;
+        while (!gameWon && guard++ < 52) {
+          let best = null;
+          if (waste.length && isSafeFoundationMove(waste[waste.length - 1])) {
+            best = { card: waste[waste.length - 1], source: { type: 'waste', index: 0 } };
+          }
+          for (let c = 0; c < 7; c++) {
+            const col = tableau[c];
+            if (!col.length) continue;
+            const card = col[col.length - 1];
+            if (!isSafeFoundationMove(card)) continue;
+            if (!best || card.rank < best.card.rank) {
+              best = {
+                card,
+                source: { type: 'tableau', index: c, cardIndex: col.length - 1 }
+              };
+            }
+          }
+          if (!best) break;
+          if (!autoMoveCard(best.card, best.source)) break;
+        }
+      } finally {
+        autoCompleting = false;
       }
     }
 
@@ -998,15 +1099,26 @@
 
     /* ----- Vitória ----- */
 
-    function checkWin() {
-      const total = foundations.reduce((sum, f) => sum + f.length, 0);
-      if (total === 52 && !gameWon) {
-        gameWon = true;
-        stopTimer();
-        const bonus = Math.max(0, 1000 - elapsedSeconds * 2);
-        addScore(bonus);
-        showWin();
+    function foundationsComplete() {
+      if (foundations.length !== 4) return false;
+      for (let i = 0; i < 4; i++) {
+        const pile = foundations[i];
+        const suit = FOUNDATION_SUIT_ORDER[i];
+        if (pile.length !== 13) return false;
+        for (let r = 0; r < 13; r++) {
+          if (pile[r].suit !== suit || pile[r].rank !== r + 1) return false;
+        }
       }
+      return true;
+    }
+
+    function checkWin() {
+      if (gameWon || !foundationsComplete()) return;
+      gameWon = true;
+      stopTimer();
+      const bonus = Math.max(0, 1000 - elapsedSeconds * 2);
+      addScore(bonus);
+      showWin();
     }
 
     function showWin() {
@@ -1113,9 +1225,11 @@
           return;
         }
 
-        // Tentar mover para coluna do tableau onde está esta carta
+        // Solta na coluna ou na fundação em que o clique caiu
         if (source.type === 'tableau') {
           if (tryMoveTo('tableau', source.index)) return;
+        } else if (source.type === 'foundation') {
+          if (tryMoveTo('foundation', source.index)) return;
         }
         clearSelection();
       }
@@ -1340,17 +1454,18 @@
     }
 
     function setupDropZone(el, pileType, pileIndex) {
-      el.addEventListener('dragover', (e) => {
+      // Propriedade, não addEventListener: a fundação não é recriada no render.
+      el.ondragover = (e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         el.classList.add('drop-target');
-      });
+      };
 
-      el.addEventListener('dragleave', () => {
+      el.ondragleave = () => {
         el.classList.remove('drop-target');
-      });
+      };
 
-      el.addEventListener('drop', (e) => {
+      el.ondrop = (e) => {
         e.preventDefault();
         el.classList.remove('drop-target');
         if (!dragState) return;
@@ -1364,7 +1479,7 @@
           tryMoveTo('foundation', pileIndex);
         }
         dragState = null;
-      });
+      };
     }
 
     /* ----- Eventos da interface ----- */
@@ -1373,7 +1488,10 @@
       $('#btn-new').addEventListener('click', newGame);
       $('#btn-undo').addEventListener('click', undo);
       $('#btn-hint').addEventListener('click', showHint);
-      $('#btn-auto').addEventListener('click', autoMoveAll);
+      $('#btn-auto').addEventListener('click', () => {
+        if (isAllFaceUp()) maybeAutoComplete();
+        else autoMoveAll();
+      });
       $('#btn-play-again').addEventListener('click', () => {
         $('#win-overlay').classList.remove('show');
         newGame();

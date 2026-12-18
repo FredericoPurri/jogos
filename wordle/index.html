@@ -666,7 +666,7 @@
       <h2>📊 Estatísticas</h2>
       <div class="stats-grid">
         <div><div class="stat-num" id="statPlayed">0</div><div class="stat-label">Jogos</div></div>
-        <div><div class="stat-num" id="statWinPct">0</div><div class="stat-label">% Vitórias</div></div>
+        <div><div class="stat-num" id="statWins">0</div><div class="stat-label">Vitórias</div></div>
         <div><div class="stat-num" id="statStreak">0</div><div class="stat-label">Sequência</div></div>
         <div><div class="stat-num" id="statMaxStreak">0</div><div class="stat-label">Máx. Seq.</div></div>
       </div>
@@ -735,7 +735,7 @@
       <p class="end-word" id="endWord"></p>
       <div class="share-preview" id="sharePreview"></div>
       <div class="modal-actions">
-        <button class="btn btn-primary" id="btnShare">📋 Compartilhar</button>
+        <button class="btn btn-primary" id="btnShare">📋 Copiar resultado</button>
         <button class="btn btn-secondary" id="btnPlayAgain">🔄 Jogar novamente</button>
         <button class="btn btn-secondary" data-close="endOverlay">Fechar</button>
       </div>
@@ -1057,7 +1057,11 @@
           btn.className = 'key' + (key === 'ENTER' || key === 'BACK' ? ' wide' : '');
           btn.dataset.key = key;
           btn.textContent = key === 'BACK' ? '⌫' : key;
-          btn.addEventListener('click', () => handleKey(key === 'BACK' ? 'Backspace' : key));
+          btn.addEventListener('click', () => {
+            if (key === 'BACK') handleKey('Backspace');
+            else if (key === 'ENTER') handleKey('Enter');
+            else handleKey(key);
+          });
           rowEl.appendChild(btn);
         });
         keyboardEl.appendChild(rowEl);
@@ -1071,18 +1075,6 @@
       toastEl.textContent = msg;
       toastEl.classList.add('show');
       toastTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
-    }
-
-    /** Atualiza letra na célula atual */
-    function updateTileDisplay() {
-      const row = boardEl.querySelector(`[data-row="${currentRow}"]`);
-      const tiles = row.querySelectorAll('.tile');
-      const buffer = getCurrentGuess();
-      tiles.forEach((tile, i) => {
-        const letter = buffer[i] || '';
-        tile.textContent = letter;
-        tile.classList.toggle('filled', !!letter);
-      });
     }
 
     /** Retorna palpite em construção na linha atual */
@@ -1133,19 +1125,24 @@
     const RANK = { correct: 3, present: 2, absent: 1 };
 
     function updateKeyboard(guess, evaluation) {
-      guess.split('').forEach((letter, i) => {
+      const letters = normalize(guess);
+      for (let i = 0; i < evaluation.length; i++) {
+        const letter = letters[i];
+        if (!letter) continue;
+        const key = letter.toUpperCase();
         const state = evaluation[i];
-        const prev = keyboardState[letter];
+        const prev = keyboardState[key];
         if (!prev || RANK[state] > RANK[prev]) {
-          keyboardState[letter] = state;
+          keyboardState[key] = state;
         }
-      });
+      }
 
       document.querySelectorAll('.key').forEach(btn => {
         const k = btn.dataset.key;
         if (!k || k === 'ENTER' || k === 'BACK') return;
+        const paintKey = baseLetter(k) || k;
         btn.classList.remove('correct', 'present', 'absent');
-        if (keyboardState[k]) btn.classList.add(keyboardState[k]);
+        if (keyboardState[paintKey]) btn.classList.add(keyboardState[paintKey]);
       });
     }
 
@@ -1178,7 +1175,7 @@
 
       const guess = normalize(getCurrentGuess());
 
-      if (guess.length < WORD_LENGTH) {
+      if (guess.length !== WORD_LENGTH) {
         showToast('Palavra incompleta');
         shakeRow(currentRow);
         return;
@@ -1191,13 +1188,16 @@
       }
 
       const evaluation = evaluateGuess(guess, targetWord);
+      const isWin = guess === targetWord;
+      if (isWin || currentRow + 1 >= MAX_GUESSES) {
+        won = isWin;
+        gameOver = true;
+      }
       guesses.push({ guess, evaluation });
 
       await revealRow(currentRow, guess, evaluation);
 
-      if (guess === targetWord) {
-        won = true;
-        gameOver = true;
+      if (isWin) {
         winAnimation(currentRow);
         updateStats(true, currentRow + 1);
         setTimeout(() => showEndModal(true), 1200);
@@ -1207,8 +1207,7 @@
       currentRow++;
       currentCol = 0;
 
-      if (currentRow >= MAX_GUESSES) {
-        gameOver = true;
+      if (gameOver) {
         updateStats(false, 0);
         setTimeout(() => showEndModal(false), 600);
       }
@@ -1246,6 +1245,11 @@
 
     /* ===== Estatísticas ===== */
     function updateStats(didWin, guessCount) {
+      if (gameMode === 'daily') {
+        const prev = loadDailyProgress();
+        if (prev && prev.date === todayKey() && prev.completed) return;
+      }
+
       const stats = loadStats();
       stats.played++;
 
@@ -1275,8 +1279,7 @@
     function renderStats(highlightGuess = -1) {
       const stats = loadStats();
       document.getElementById('statPlayed').textContent = stats.played;
-      document.getElementById('statWinPct').textContent =
-        stats.played ? Math.round((stats.wins / stats.played) * 100) : 0;
+      document.getElementById('statWins').textContent = stats.wins;
       document.getElementById('statStreak').textContent = stats.currentStreak;
       document.getElementById('statMaxStreak').textContent = stats.maxStreak;
 
@@ -1316,26 +1319,38 @@
       return `${header}\n${resultLine}\n\n${rows}\n\n🎮 Arcade Hub`;
     }
 
+    /** file:// não é secure context: clipboard API rejeita e o gesto expira. */
+    function copyTextLocal(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      ta.remove();
+      return ok;
+    }
+
     async function shareResult() {
       const text = buildShareText();
       document.getElementById('sharePreview').textContent = text;
 
-      if (navigator.share) {
+      let ok = false;
+      if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
         try {
-          await navigator.share({ title: 'Wordle PT', text });
-          showToast('Compartilhado!');
-          return;
-        } catch (e) {
-          if (e.name === 'AbortError') return;
-        }
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } catch { ok = false; }
       }
-
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast('Copiado para a área de transferência!');
-      } catch {
-        showToast('Não foi possível copiar');
-      }
+      if (!ok) ok = copyTextLocal(text);
+      showToast(ok ? 'Resultado copiado!' : 'Não foi possível copiar');
     }
 
     /* ===== Modais ===== */
@@ -1361,29 +1376,39 @@
     }
 
     /* ===== Entrada de teclado (físico + virtual) ===== */
+
+    /** Uma tecla vira uma letra A–Z. Acento não ocupa casa extra nem some (ã → A, ç → C). */
+    function baseLetter(str) {
+      if (typeof str !== 'string' || Array.from(str).length !== 1) return '';
+      const n = normalize(str);
+      return /^[a-z]$/.test(n) ? n.toUpperCase() : '';
+    }
+
     function handleKey(key) {
       if (isRevealing || gameOver) return;
 
-      const k = key.length === 1 ? key.toUpperCase() : key;
-
-      if (k === 'Enter') {
+      const raw = String(key);
+      if (raw === 'Enter' || raw === 'ENTER') {
         submitGuess();
         return;
       }
 
-      if (k === 'Backspace') {
+      if (raw === 'Backspace' || raw === 'BACK') {
         if (currentCol > 0) {
           currentCol--;
-          updateTileDisplay();
+          const row = boardEl.querySelector(`[data-row="${currentRow}"]`);
+          const tile = row.querySelectorAll('.tile')[currentCol];
+          tile.textContent = '';
+          tile.classList.remove('filled');
         }
         return;
       }
 
-      /* Aceita letras A-Z e Ç */
-      if (/^[A-ZÇ]$/.test(k) && currentCol < WORD_LENGTH) {
+      const letter = baseLetter(raw);
+      if (letter && currentCol < WORD_LENGTH) {
         const row = boardEl.querySelector(`[data-row="${currentRow}"]`);
         const tiles = row.querySelectorAll('.tile');
-        tiles[currentCol].textContent = k;
+        tiles[currentCol].textContent = letter;
         tiles[currentCol].classList.add('filled');
         currentCol++;
       }
@@ -1397,10 +1422,18 @@
         return;
       }
 
-      const key = e.key;
-      if (key === 'Enter') handleKey('Enter');
-      else if (key === 'Backspace') handleKey('Backspace');
-      else if (key.length === 1 && /[a-zA-ZçÇ]/.test(key)) handleKey(key.toUpperCase());
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === 'Enter' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleKey(e.key);
+        return;
+      }
+
+      if (baseLetter(e.key)) {
+        e.preventDefault();
+        handleKey(e.key);
+      }
     });
 
     /* ===== Inicializar / reiniciar jogo ===== */

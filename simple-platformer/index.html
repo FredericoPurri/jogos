@@ -237,7 +237,7 @@
   <!-- Tela de menu -->
   <div class="overlay" id="menuScreen">
     <h1>Plataforma Aventura</h1>
-    <p>Alcance a bandeira no final do nível!<br>Colete moedas e não caia do mapa.</p>
+    <p>Alcance a bandeira no final do nível!<br>Colete moedas. Cair no buraco volta ao último ponto salvo.</p>
     <p class="best-time" id="menuBestTime"></p>
     <button class="btn btn-primary" id="btnStart">JOGAR</button>
     <p class="controls-hint">
@@ -281,6 +281,8 @@
     const FRICTION = 0.82;
     const MAX_LIVES = 3;
     const STORAGE_KEY = 'plataformaAventura_bestTime';
+    const COYOTE_MS = 100;
+    const JUMP_BUFFER_MS = 120;
 
     // ----- Referências DOM -----
     const canvas = document.getElementById('gameCanvas');
@@ -304,10 +306,14 @@
     let elapsedMs = 0;
     let startTime = 0;
     let animationId = null;
-    let camera = { x: 0, y: 0 };
+    let camera = { x: 0, y: 0, snap: false };
+    let activeCheckpoint = 0;
 
     // ----- Entrada (teclado + touch) -----
     const keys = { left: false, right: false, jump: false, jumpPressed: false };
+    const jumpCodes = new Set();
+    const leftCodes = new Set();
+    const rightCodes = new Set();
 
     // ----- Áudio via Web Audio API -----
     let audioCtx = null;
@@ -341,6 +347,7 @@
     function soundCoin()  { playTone(880, 0.08, 'sine', 0.18); setTimeout(() => playTone(1100, 0.1, 'sine', 0.15), 60); }
     function soundWin()   { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => playTone(f, 0.2, 'sine', 0.2), i * 120)); }
     function soundDie()   { playTone(200, 0.4, 'sawtooth', 0.2, 80); }
+    function soundCheckpoint() { playTone(660, 0.07, 'sine', 0.07, 990); }
 
     // ----- Definição do nível -----
     // Plataformas: { x, y, w, h, color? }
@@ -392,10 +399,21 @@
     ];
 
     // Bandeira (objetivo)
-    const goal = { x: 3100, y: 310, w: 40, h: 70 };
+    // O mastro chega ao chão (y 480). A hitbox antiga terminava em y 380,
+    // 60px acima da cabeça de quem anda no piso, então a vitória não disparava.
+    const goal = { x: 3100, y: 310, w: 40, h: 176 };
 
     // Ponto de spawn do jogador
     const spawn = { x: 80, y: 400 };
+
+    // Topo do piso seguro antes de cada buraco. y é a superfície.
+    const checkpoints = [
+      { x: 80, y: 480 },
+      { x: 760, y: 480 },
+      { x: 1260, y: 480 },
+      { x: 1860, y: 480 },
+      { x: 2360, y: 480 },
+    ];
 
     // ----- Jogador -----
     const player = {
@@ -410,6 +428,8 @@
       animFrame: 0,
       animTimer: 0,
       invincible: 0, // frames de invencibilidade após respawn
+      coyoteUntil: 0,
+      jumpBufferUntil: 0,
     };
 
     // ----- Utilitários -----
@@ -422,15 +442,23 @@
     }
 
     function getBestTime() {
-      const val = localStorage.getItem(STORAGE_KEY);
-      return val ? parseInt(val, 10) : null;
+      try {
+        const val = localStorage.getItem(STORAGE_KEY);
+        return val ? parseInt(val, 10) : null;
+      } catch (err) {
+        return null;
+      }
     }
 
     function setBestTime(ms) {
-      const current = getBestTime();
-      if (current === null || ms < current) {
-        localStorage.setItem(STORAGE_KEY, ms.toString());
-        return true;
+      try {
+        const current = getBestTime();
+        if (current === null || ms < current) {
+          localStorage.setItem(STORAGE_KEY, ms.toString());
+          return true;
+        }
+      } catch (err) {
+        return false;
       }
       return false;
     }
@@ -448,9 +476,121 @@
              a.y < b.y + b.h && a.y + a.h > b.y;
     }
 
+    // Separa no eixo de menor penetração. vx === 0 não pode deixar o corpo enterrado.
+    function pushOut(plat) {
+      const penL = player.x + player.w - plat.x;
+      const penR = plat.x + plat.w - player.x;
+      const penT = player.y + player.h - plat.y;
+      const penB = plat.y + plat.h - player.y;
+      const minPen = Math.min(penL, penR, penT, penB);
+      if (minPen === penT) {
+        player.y = plat.y - player.h;
+        if (player.vy > 0) player.vy = 0;
+        player.onGround = true;
+      } else if (minPen === penB) {
+        player.y = plat.y + plat.h;
+        if (player.vy < 0) player.vy = 0;
+      } else if (minPen === penL) {
+        player.x = plat.x - player.w;
+        player.vx = 0;
+      } else {
+        player.x = plat.x + plat.w;
+        player.vx = 0;
+      }
+    }
+
+    function resolveX(prevX) {
+      for (let pass = 0; pass < 4; pass++) {
+        let hit = false;
+        for (const plat of platforms) {
+          if (!rectsOverlap(player, plat)) continue;
+          // Só é parede se neste frame o corpo entrou pela lateral.
+          // Overlap que já existia fica para o eixo Y (não teleporta no sinal de vx).
+          if (prevX + player.w <= plat.x + 0.5) {
+            player.x = plat.x - player.w;
+            player.vx = 0;
+            hit = true;
+          } else if (prevX >= plat.x + plat.w - 0.5) {
+            player.x = plat.x + plat.w;
+            player.vx = 0;
+            hit = true;
+          }
+        }
+        if (!hit) break;
+      }
+    }
+
+    // Varredura vertical: o retângulo final pode não cruzar uma plataforma fina
+    // se a queda do frame for maior que a espessura. Vale a posição anterior.
+    function resolveY(prevY) {
+      const prevBottom = prevY + player.h;
+      let bestLand = null;
+      let bestCeil = null;
+
+      for (const plat of platforms) {
+        const overlapX = player.x < plat.x + plat.w && player.x + player.w > plat.x;
+        if (!overlapX) continue;
+        const platBottom = plat.y + plat.h;
+        if (player.vy >= 0 && prevBottom <= plat.y + 0.5 && player.y + player.h >= plat.y) {
+          if (!bestLand || plat.y < bestLand.y) bestLand = plat;
+        } else if (player.vy < 0 && prevY >= platBottom - 0.5 && player.y <= platBottom) {
+          if (!bestCeil || platBottom > bestCeil.bottom) bestCeil = { bottom: platBottom };
+        }
+      }
+
+      if (bestLand) {
+        player.y = bestLand.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      } else if (bestCeil) {
+        player.y = bestCeil.bottom;
+        player.vy = 0;
+      }
+
+      for (let pass = 0; pass < 4; pass++) {
+        let hit = false;
+        for (const plat of platforms) {
+          if (!rectsOverlap(player, plat)) continue;
+          pushOut(plat);
+          hit = true;
+        }
+        if (!hit) break;
+      }
+    }
+
+    function updateCheckpoint() {
+      if (!player.onGround) return;
+      const feet = player.y + player.h;
+      const mid = player.x + player.w * 0.5;
+      let found = -1;
+      for (let i = 0; i < checkpoints.length; i++) {
+        const cp = checkpoints[i];
+        if (Math.abs(feet - cp.y) > 8) continue;
+        if (mid >= cp.x - 6) found = i;
+      }
+      if (found !== -1 && found !== activeCheckpoint) {
+        const advanced = found > activeCheckpoint;
+        activeCheckpoint = found;
+        if (advanced) soundCheckpoint();
+      }
+    }
+
+    function tryJump(now) {
+      if (player.onGround) player.coyoteUntil = now + COYOTE_MS;
+      if (now < player.jumpBufferUntil && now < player.coyoteUntil) {
+        player.vy = JUMP_FORCE;
+        player.onGround = false;
+        player.coyoteUntil = 0;
+        player.jumpBufferUntil = 0;
+        keys.jumpPressed = false;
+        soundJump();
+      }
+    }
+
     // ----- Física do jogador -----
     function updatePlayer() {
-      // Movimento horizontal
+      const now = Date.now();
+
       if (keys.left)  { player.vx = -MOVE_SPEED; player.facing = -1; }
       if (keys.right) { player.vx =  MOVE_SPEED; player.facing =  1; }
       if (!keys.left && !keys.right) {
@@ -458,60 +598,34 @@
         if (Math.abs(player.vx) < 0.3) player.vx = 0;
       }
 
-      // Pulo (apenas no chão, uma vez por pressão)
-      if (keys.jump && keys.jumpPressed && player.onGround) {
-        player.vy = JUMP_FORCE;
-        player.onGround = false;
-        keys.jumpPressed = false;
-        soundJump();
-      }
+      // Um toque só: buffer curto + coyote. Segurar a tecla não rearma.
+      tryJump(now);
 
-      // Gravidade
       player.vy += GRAVITY;
       if (player.vy > MAX_FALL) player.vy = MAX_FALL;
 
-      // Movimento vertical + colisão
+      // Eixo X, depois eixo Y. Não misturar os dois no mesmo teste.
+      const prevX = player.x;
+      player.x += player.vx;
+      resolveX(prevX);
+
+      const prevY = player.y;
       player.onGround = false;
       player.y += player.vy;
+      resolveY(prevY);
 
-      for (const plat of platforms) {
-        if (rectsOverlap(player, plat)) {
-          if (player.vy > 0 && player.y + player.h - player.vy <= plat.y + 4) {
-            // Aterrissando em cima
-            player.y = plat.y - player.h;
-            player.vy = 0;
-            player.onGround = true;
-          } else if (player.vy < 0 && player.y - player.vy >= plat.y + plat.h - 4) {
-            // Batendo a cabeça embaixo
-            player.y = plat.y + plat.h;
-            player.vy = 0;
-          }
-        }
-      }
-
-      // Movimento horizontal + colisão lateral
-      player.x += player.vx;
-      for (const plat of platforms) {
-        if (rectsOverlap(player, plat)) {
-          if (player.vx > 0) {
-            player.x = plat.x - player.w;
-          } else if (player.vx < 0) {
-            player.x = plat.x + plat.w;
-          }
-          player.vx = 0;
-        }
-      }
-
-      // Limites laterais do nível
       if (player.x < 0) player.x = 0;
       if (player.x + player.w > LEVEL_WIDTH) player.x = LEVEL_WIDTH - player.w;
 
-      // Caiu do mapa → perde vida e respawna
+      updateCheckpoint();
+      // Buffer conta no pouso deste frame; senão o toque expira um quadro antes.
+      tryJump(now);
+
       if (player.y > LEVEL_HEIGHT + 50) {
         handleDeath();
+        return;
       }
 
-      // Coleta de moedas
       for (const coin of coinItems) {
         if (!coin.collected) {
           const coinRect = { x: coin.x - 10, y: coin.y - 10, w: 20, h: 20 };
@@ -523,12 +637,10 @@
         }
       }
 
-      // Vitória — tocou na bandeira
       if (rectsOverlap(player, goal)) {
         handleWin();
       }
 
-      // Animação de corrida
       if (player.onGround && Math.abs(player.vx) > 0.5) {
         player.animTimer++;
         if (player.animTimer > 6) {
@@ -540,28 +652,38 @@
         player.animTimer = 0;
       }
 
-      // Invencibilidade pós-respawn
       if (player.invincible > 0) player.invincible--;
     }
 
     // ----- Morte e respawn -----
     function handleDeath() {
+      if (gameState !== 'playing') return;
       lives--;
-      soundDie();
+      player.vx = 0;
+      player.vy = 0;
+      player.jumpBufferUntil = 0;
+      keys.jumpPressed = false;
       if (lives <= 0) {
         gameState = 'gameover';
         showScreen('gameover');
+        soundDie();
         return;
       }
       respawnPlayer();
+      soundDie();
     }
 
     function respawnPlayer() {
-      player.x = spawn.x;
-      player.y = spawn.y;
+      const cp = checkpoints[activeCheckpoint] || checkpoints[0];
+      player.x = cp.x;
+      player.y = cp.y - player.h;
       player.vx = 0;
       player.vy = 0;
-      player.invincible = 90; // ~1.5s de invencibilidade
+      player.onGround = true;
+      player.coyoteUntil = Date.now() + COYOTE_MS;
+      player.jumpBufferUntil = 0;
+      player.invincible = 90;
+      camera.snap = true;
     }
 
     // ----- Vitória -----
@@ -572,7 +694,8 @@
       const isNewRecord = setBestTime(elapsedMs);
       soundWin();
       winMessage.textContent = `Tempo: ${formatTime(elapsedMs)}${isNewRecord ? ' — NOVO RECORDE!' : ''}`;
-      winBestTime.textContent = `🏆 Melhor tempo: ${formatTime(getBestTime())}`;
+      const best = getBestTime();
+      winBestTime.textContent = best !== null ? `🏆 Melhor tempo: ${formatTime(best)}` : '';
       showScreen('win');
     }
 
@@ -580,12 +703,32 @@
     function updateCamera() {
       const targetX = player.x + player.w / 2 - CANVAS_W / 2;
       const targetY = player.y + player.h / 2 - CANVAS_H / 2;
-      // Suavização (lerp)
-      camera.x += (targetX - camera.x) * 0.1;
-      camera.y += (targetY - camera.y) * 0.08;
-      // Limites da câmera
-      camera.x = Math.max(0, Math.min(camera.x, LEVEL_WIDTH - CANVAS_W));
-      camera.y = Math.max(-100, Math.min(camera.y, LEVEL_HEIGHT - CANVAS_H + 100));
+      const far = Math.abs(targetX - camera.x) > CANVAS_W * 0.6
+        || Math.abs(targetY - camera.y) > CANVAS_H * 0.6;
+      if (camera.snap || far) {
+        camera.x = targetX;
+        camera.y = targetY;
+        camera.snap = false;
+      } else {
+        camera.x += (targetX - camera.x) * 0.12;
+        camera.y += (targetY - camera.y) * 0.12;
+      }
+
+      const marginX = 32;
+      const marginY = 24;
+      if (player.x - camera.x < marginX) camera.x = player.x - marginX;
+      if (player.x + player.w - camera.x > CANVAS_W - marginX) {
+        camera.x = player.x + player.w - (CANVAS_W - marginX);
+      }
+      if (player.y - camera.y < marginY) camera.y = player.y - marginY;
+      if (player.y + player.h - camera.y > CANVAS_H - marginY) {
+        camera.y = player.y + player.h - (CANVAS_H - marginY);
+      }
+
+      const maxX = Math.max(0, LEVEL_WIDTH - CANVAS_W);
+      const maxY = LEVEL_HEIGHT + 80 - (CANVAS_H - marginY);
+      camera.x = Math.max(0, Math.min(maxX, camera.x));
+      camera.y = Math.max(-80, Math.min(maxY, camera.y));
     }
 
     // ----- Renderização -----
@@ -677,6 +820,43 @@
         ctx.fillText('$', 0, 1);
         ctx.restore();
       }
+    }
+
+    function drawCheckpoint() {
+      const cp = checkpoints[activeCheckpoint];
+      if (!cp) return;
+      const sx = cp.x - camera.x;
+      const sy = cp.y - camera.y;
+      if (sx < -40 || sx > CANVAS_W + 40) return;
+
+      const pulse = 0.5 + Math.sin(Date.now() / 220) * 0.5;
+      ctx.fillStyle = 'rgba(88, 166, 255, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#58a6ff';
+      ctx.fillRect(sx - 2, sy - 44, 4, 44);
+
+      ctx.fillStyle = '#f0c040';
+      ctx.beginPath();
+      ctx.moveTo(sx + 2, sy - 44);
+      ctx.lineTo(sx + 16, sy - 36);
+      ctx.lineTo(sx + 2, sy - 28);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(88, 166, 255, ${0.25 + pulse * 0.45})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 22, 12 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#c9d1d9';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('SALVO', sx, sy - 50);
     }
 
     function drawGoal() {
@@ -819,6 +999,7 @@
       ctx.save();
       drawBackground();
       drawPlatforms();
+      drawCheckpoint();
       drawCoins();
       drawGoal();
       if (gameState === 'playing' || gameState === 'win') {
@@ -871,13 +1052,17 @@
       player.vy = 0;
       player.onGround = false;
       player.invincible = 0;
+      player.coyoteUntil = 0;
+      player.jumpBufferUntil = 0;
+      activeCheckpoint = 0;
 
       // Reset moedas
       coinItems.forEach(c => c.collected = false);
 
-      // Reset câmera
+      // Reset câmera — snap no primeiro frame para não herdar o buraco
       camera.x = 0;
       camera.y = 0;
+      camera.snap = true;
 
       showScreen('playing');
     }
@@ -886,27 +1071,84 @@
       return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     }
 
+    function jumpCodeOf(e) {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') return e.code;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') return 'key:' + e.key;
+      return null;
+    }
+
+    function horizontalDir(e) {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') return 'left';
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') return 'right';
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') return 'left';
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') return 'right';
+      return null;
+    }
+
+    let touchLeft = false;
+    let touchRight = false;
+
+    function syncHorizontal() {
+      keys.left = leftCodes.size > 0 || touchLeft;
+      keys.right = rightCodes.size > 0 || touchRight;
+    }
+
+    function releaseInputs() {
+      keys.left = false;
+      keys.right = false;
+      keys.jump = false;
+      keys.jumpPressed = false;
+      jumpCodes.clear();
+      leftCodes.clear();
+      rightCodes.clear();
+      touchLeft = false;
+      touchRight = false;
+      player.jumpBufferUntil = 0;
+      document.querySelectorAll('.touch-btn.active').forEach((btn) => btn.classList.remove('active'));
+    }
+
+    function armJump() {
+      player.jumpBufferUntil = Date.now() + JUMP_BUFFER_MS;
+      keys.jumpPressed = true;
+    }
+
     // ----- Eventos de teclado -----
-    document.addEventListener('keydown', (e) => {
+    // window (não o canvas): soltar fora do canvas ainda entrega keyup.
+    // blur cobre soltar com a janela sem foco, quando o keyup não chega.
+    window.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
         e.preventDefault();
       }
-      switch (e.key) {
-        case 'ArrowLeft': case 'a': case 'A': keys.left = true; break;
-        case 'ArrowRight': case 'd': case 'D': keys.right = true; break;
-        case 'ArrowUp': case 'w': case 'W': case ' ':
-          if (!keys.jump) keys.jumpPressed = true;
-          keys.jump = true;
-          break;
+      const dir = horizontalDir(e);
+      const horId = e.code || e.key;
+      if (dir === 'left' && !e.repeat) leftCodes.add(horId);
+      else if (dir === 'right' && !e.repeat) rightCodes.add(horId);
+      syncHorizontal();
+      const code = jumpCodeOf(e);
+      if (!code) return;
+      if (!e.repeat && !jumpCodes.has(code)) {
+        if (jumpCodes.size === 0 && !keys.jump) armJump();
+        jumpCodes.add(code);
       }
+      keys.jump = true;
     });
 
-    document.addEventListener('keyup', (e) => {
-      switch (e.key) {
-        case 'ArrowLeft': case 'a': case 'A': keys.left = false; break;
-        case 'ArrowRight': case 'd': case 'D': keys.right = false; break;
-        case 'ArrowUp': case 'w': case 'W': case ' ': keys.jump = false; break;
-      }
+    window.addEventListener('keyup', (e) => {
+      const dir = horizontalDir(e);
+      const horId = e.code || e.key;
+      if (dir === 'left') leftCodes.delete(horId);
+      else if (dir === 'right') rightCodes.delete(horId);
+      syncHorizontal();
+      const code = jumpCodeOf(e);
+      if (!code) return;
+      jumpCodes.delete(code);
+      keys.jump = jumpCodes.size > 0;
+      if (!keys.jump) keys.jumpPressed = false;
+    });
+
+    window.addEventListener('blur', releaseInputs);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) releaseInputs();
     });
 
     // ----- Eventos touch -----
@@ -914,13 +1156,24 @@
       const activate = (e) => {
         e.preventDefault();
         btn.classList.add('active');
-        keys[keyName] = true;
-        if (keyName === 'jump') keys.jumpPressed = true;
+        if (keyName === 'jump') {
+          if (!keys.jump && jumpCodes.size === 0) armJump();
+          keys.jump = true;
+        } else if (keyName === 'left') {
+          touchLeft = true;
+          syncHorizontal();
+        } else if (keyName === 'right') {
+          touchRight = true;
+          syncHorizontal();
+        }
       };
       const deactivate = (e) => {
         e.preventDefault();
         btn.classList.remove('active');
-        keys[keyName] = false;
+        if (keyName === 'jump') keys.jump = jumpCodes.size > 0;
+        else if (keyName === 'left') touchLeft = false;
+        else if (keyName === 'right') touchRight = false;
+        syncHorizontal();
       };
       btn.addEventListener('touchstart', activate, { passive: false });
       btn.addEventListener('touchend', deactivate, { passive: false });

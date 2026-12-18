@@ -109,6 +109,15 @@ header{text-align:center;padding:1.2rem 0 .8rem}
 .bottom-bar{position:fixed;bottom:0;left:0;right:0;background:rgba(6,8,15,.95);backdrop-filter:blur(14px);border-top:1px solid var(--border);padding:.55rem 1rem;display:flex;justify-content:space-between;align-items:center;z-index:100;font-size:.72rem;color:var(--muted)}
 .save-dot{color:var(--green)}
 @media(max-width:500px){.item-card{flex-wrap:wrap}.buy-btn{width:100%;text-align:center}}
+.challenge-box{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);padding:.8rem .95rem;margin:0 0 1rem}
+.challenge-box.done{border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.04)}
+.challenge-head{display:flex;justify-content:space-between;gap:.6rem;align-items:baseline;flex-wrap:wrap}
+.challenge-head strong{font-size:.88rem}
+.challenge-rew{font-size:.72rem;color:var(--gold)}
+.challenge-desc{font-size:.74rem;color:var(--muted);margin:.25rem 0 .5rem;line-height:1.4}
+.challenge-track{height:8px;background:var(--panel3);border-radius:999px;overflow:hidden}
+.challenge-fill{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--blue));border-radius:999px;transition:width .3s}
+.challenge-meta{font-size:.72rem;color:var(--cyan);margin-top:.35rem;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -133,6 +142,16 @@ header{text-align:center;padding:1.2rem 0 .8rem}
     <div class="hud-pill"><div class="lbl">Clique Manual</div><div class="val" id="clickVal">+1</div><div class="sub" id="multVal">×1.0 global</div></div>
     <div class="hud-pill" id="prestigeHud" style="display:none"><div class="lbl">Refração</div><div class="val" id="prestigeVal">0</div><div class="sub" id="prestigeMultVal">×1.0 permanente</div></div>
     <div class="hud-pill"><div class="lbl">Camada</div><div class="val" id="tierVal">I</div><div class="sub" id="tierName">Oficina</div></div>
+  </div>
+
+  <div id="challengeBox" class="challenge-box">
+    <div class="challenge-head">
+      <strong id="challengeTitle">🎯 Contrato Único — Lente Mestra</strong>
+      <span class="challenge-rew" id="challengeReward">Recompensa única: produção ×1,15</span>
+    </div>
+    <p class="challenge-desc" id="challengeDesc">Produza 100.000 ₵ com a fábrica. Cliques manuais não entram na conta.</p>
+    <div class="challenge-track"><div class="challenge-fill" id="challengeFill"></div></div>
+    <div class="challenge-meta" id="challengeMeta">0 / 100.000 ₵</div>
   </div>
 
   <div class="tier-bar" id="tierBar"></div>
@@ -191,6 +210,15 @@ const SAVE_KEY = 'lensForge_save_v2';
 const TICK_MS = 100;
 const PRESTIGE_REQ = 1e6;
 const MAX_OFFLINE_H = 72;
+const MAX_MONEY = 1e300;
+const MAX_PRESTIGE = 1e12;
+const MAX_PRESTIGE_GAIN = 1e7;
+const CHALLENGE_GOAL = 100000;
+const CHALLENGE_MULT = 1.15;
+/* Tick de ~60s é throttle de aba: paga produção normal.
+   Bônus offline só em suspensão real (um vão grande) ou ao reabrir. */
+const OFFLINE_MIN_LOAD = 3;
+const OFFLINE_MIN_TICK = 180;
 
 /* ── Progression tiers (10× each) ── */
 const TIERS = [
@@ -273,6 +301,7 @@ function defaultState(){
     buildings:{}, upgrades:{}, synergies:{},
     clickMult:1, prodMult:1, autoRate:0, offlineMult:1,
     achieveMult:1, achieveDone:{}, achieveRewards:{},
+    challenge:{progress:0, done:false}, challengeMult:1,
     stats:{clicks:0,peakProd:0,buys:0,prestiges:0,goldenEvents:0,playTime:0},
     event:null, lastTick:Date.now(), lastSave:Date.now(),
     saveVersion:2
@@ -295,8 +324,13 @@ function snd(freq,dur=.08,type='sine',vol=.07){
 }
 
 /* ── Format ── */
+function fin(v,d){const n=Number(v);return Number.isFinite(n)?n:(d||0);}
+function clampNum(v,max){const n=fin(v,0);if(n<=0)return 0;return n>max?max:n;}
+function safePos(v,d){const n=Number(v);return Number.isFinite(n)&&n>0?n:(d||1);}
 function fmt(n){
-  n=Number(n)||0;if(n<0)n=0;
+  n=Number(n);
+  if(!Number.isFinite(n))return '—';
+  if(n<0)n=0;
   if(n<10)return n<1?n.toFixed(2):(n%1<.05?Math.floor(n)+'':n.toFixed(1));
   if(n<1e3)return Math.floor(n).toLocaleString('pt-BR');
   if(n<1e6)return(n/1e3).toFixed(1)+'K';
@@ -304,25 +338,35 @@ function fmt(n){
   if(n<1e12)return(n/1e9).toFixed(2)+'B';
   return(n/1e12).toFixed(2)+'T';
 }
-function fmtR(n){n=Number(n)||0;if(!n)return'0';if(n<10)return n.toFixed(n<1?2:1);return fmt(n);}
-function fmtT(s){const m=Math.floor(s/60),sec=Math.floor(s%60);return`${m}:${String(sec).padStart(2,'0')}`;}
+function fmtR(n){n=Number(n);if(!Number.isFinite(n)||n<=0)return'0';if(n<10)return n.toFixed(n<1?2:1);return fmt(n);}
+function fmtT(s){s=clampNum(s,1e12);const m=Math.floor(s/60),sec=Math.floor(s%60);return`${m}:${String(sec).padStart(2,'0')}`;}
 
 /* ── Core math ── */
-function cost(item,owned){return Math.floor(item.baseCost*Math.pow(item.costMult,Number(owned)||0));}
-function totalBuildings(){return Object.values(S.buildings).reduce((a,b)=>a+(Number(b)||0),0);}
+function cost(item,owned){
+  const n=Math.max(0,Math.floor(fin(owned,0)));
+  const raw=item.baseCost*Math.pow(item.costMult,n);
+  if(!Number.isFinite(raw)||raw<=0)return Infinity;
+  return Math.floor(raw);
+}
+function totalBuildings(){return Object.values(S.buildings||{}).reduce((a,b)=>a+Math.max(0,fin(b,0)),0);}
+function peakNow(){return Math.max(0,fin(S.stats&&S.stats.peakProd,0));}
 function currentTier(){
-  const prod=S.stats.peakProd;
+  const prod=peakNow();
   for(let i=TIERS.length-1;i>=0;i--) if(prod>=TIERS[i].threshold) return i;
   return 0;
 }
-function tierUnlocked(t){return S.stats.peakProd>=TIERS[t].threshold;}
-function prestigeMult(){return 1+S.prestige*0.25;}
-function achieveMult(){return S.achieveMult;}
+function tierUnlocked(t){return peakNow()>=TIERS[t].threshold;}
+function prestigeMult(){const m=1+Math.max(0,fin(S.prestige,0))*0.25;return Number.isFinite(m)&&m>0?m:1;}
+function achieveMult(){const m=fin(S.achieveMult,1);return m>0?m:1;}
+function challengeMult(){return S.challenge&&S.challenge.done?CHALLENGE_MULT:1;}
+function eventInfo(){
+  if(!S.event)return null;
+  return GOLDEN_EVENTS.find(x=>x.id===S.event.id)||null;
+}
 function eventMult(type){
-  if(!S.event)return 1;
-  const e=GOLDEN_EVENTS.find(x=>x.id===S.event.id);
+  const e=eventInfo();
   if(!e)return 1;
-  if(e.target==='all'||e.target===type)return e.mult;
+  if(e.target==='all'||e.target===type)return safePos(e.mult,1);
   return 1;
 }
 function synergyMult(bid){
@@ -335,54 +379,100 @@ function synergyMult(bid){
   return 1+bonus;
 }
 function buildingProd(b){
-  const n=Number(S.buildings[b.id])||0;
-  return b.baseProd*n*synergyMult(b.id);
+  const n=fin(S.buildings[b.id],0);
+  if(n<=0)return 0;
+  const p=b.baseProd*n*synergyMult(b.id);
+  if(p===Infinity)return MAX_MONEY;
+  if(!Number.isFinite(p)||p<=0)return 0;
+  return Math.min(p,MAX_MONEY);
 }
 function totalBuildingProd(){
-  let t=0;BUILDINGS.forEach(b=>t+=buildingProd(b));return t;
+  let t=0;BUILDINGS.forEach(b=>t+=buildingProd(b));
+  if(!Number.isFinite(t)||t<=0)return 0;
+  return Math.min(t,MAX_MONEY);
 }
 function clickPower(){
-  return 1*S.clickMult*prestigeMult()*achieveMult()*eventMult('click');
+  const p=safePos(S.clickMult)*prestigeMult()*achieveMult()*eventMult('click');
+  if(!Number.isFinite(p)||p<=0)return 0;
+  return Math.min(p,MAX_MONEY);
 }
-function totalProd(){
-  return (totalBuildingProd()+S.autoRate*clickPower())*S.prodMult*prestigeMult()*achieveMult()*eventMult('prod');
+/* ignoreEvent: offline não leva buff de evento (dura segundos, não 72h).
+   Auto = N cliques/s. Prestígio e conquista entram uma vez — antes entravam
+   de novo porque clickPower já os tinha e totalProd multiplicava o pacote. */
+function totalProd(ignoreEvent){
+  const prest=prestigeMult(),ach=achieveMult(),chal=challengeMult(),prodM=safePos(S.prodMult);
+  const evProd=ignoreEvent?1:eventMult('prod');
+  const buildings=totalBuildingProd()*prodM*prest*ach*evProd*chal;
+  let evAuto=1;
+  if(!ignoreEvent){
+    const e=eventInfo();
+    if(e&&(e.target==='all'||e.target==='click'||e.target==='prod'))evAuto=safePos(e.mult,1);
+  }
+  const auto=Math.max(0,fin(S.autoRate,0))*safePos(S.clickMult)*prest*ach*evAuto*prodM*chal;
+  const rate=buildings+auto;
+  if(!Number.isFinite(rate)||rate<=0)return 0;
+  return Math.min(rate,MAX_MONEY);
 }
 
 /* ── Buy ── */
+function spend(c){
+  S.money=clampNum(S.money,MAX_MONEY);
+  if(!Number.isFinite(c)||c<=0)return false;
+  if(S.money<c)return false;
+  S.money=clampNum(S.money-c,MAX_MONEY);
+  return true;
+}
 function buyBuilding(id){
   const b=BUILDINGS.find(x=>x.id===id);if(!b||!tierUnlocked(b.tier))return;
-  const owned=Number(S.buildings[id])||0, c=cost(b,owned);
-  if(S.money<c)return;
-  S.money-=c;S.buildings[id]=owned+1;S.stats.buys++;
-  snd(440,.1,'square');renderFull();checkAchievements();
+  const owned=Math.max(0,Math.floor(fin(S.buildings[id],0))), c=cost(b,owned);
+  if(!spend(c))return;
+  S.buildings[id]=owned+1;S.stats.buys=Math.max(0,Math.floor(fin(S.stats.buys,0)))+1;
+  snd(440,.1,'square');checkAchievements();renderFull();
 }
 function buyUpgrade(id){
   const u=UPGRADES.find(x=>x.id===id);if(!u||S.upgrades[id]||!u.req()||!tierUnlocked(u.tier))return;
-  if(S.money<u.cost)return;
-  S.money-=u.cost;S.upgrades[id]=true;applyUpgrade(u);
-  snd(660,.12);toast(`⚡ ${u.name} ativado!`);renderFull();
+  if(!spend(u.cost))return;
+  S.upgrades[id]=true;reapplyUpgrades();
+  snd(660,.12);toast(`⚡ ${u.name} ativado!`);checkAchievements();renderFull();
 }
 function buySynergy(id){
   const s=SYNERGIES.find(x=>x.id===id);if(!s||S.synergies[id]||!s.req()||!tierUnlocked(s.tier))return;
-  if(S.money<s.cost)return;
-  S.money-=s.cost;S.synergies[id]=true;
-  snd(550,.15,'triangle',.1);toast(`🔗 Sinergia: ${s.name}!`);renderFull();checkAchievements();
+  if(!spend(s.cost))return;
+  S.synergies[id]=true;
+  snd(550,.15,'triangle',.1);toast(`🔗 Sinergia: ${s.name}!`);checkAchievements();renderFull();
 }
 function applyUpgrade(u){
-  if(u.effect==='click')S.clickMult=Math.max(S.clickMult,u.value);
-  if(u.effect==='prod')S.prodMult=Math.max(S.prodMult,u.value);
-  if(u.effect==='auto')S.autoRate=Math.max(S.autoRate,u.value);
-  if(u.effect==='offline')S.offlineMult=Math.max(S.offlineMult,u.value);
+  if(u.effect==='click')S.clickMult=Math.max(safePos(S.clickMult),safePos(u.value));
+  if(u.effect==='prod')S.prodMult=Math.max(safePos(S.prodMult),safePos(u.value));
+  if(u.effect==='auto')S.autoRate=Math.max(fin(S.autoRate,0),fin(u.value,0));
+  if(u.effect==='offline')S.offlineMult=Math.max(safePos(S.offlineMult),safePos(u.value));
+}
+function recomputeAchieveMult(){
+  let m=1,click=1;
+  ACHIEVEMENTS.forEach(a=>{
+    if(!S.achieveDone[a.id]||!a.reward)return;
+    if(a.reward.mult)m*=safePos(a.reward.mult);
+    if(a.reward.clickMult)click*=safePos(a.reward.clickMult);
+  });
+  if(!Number.isFinite(m)||m<=0)m=1;
+  if(!Number.isFinite(click)||click<=0)click=1;
+  S.achieveMult=m;
+  return click;
 }
 function reapplyUpgrades(){
   S.clickMult=1;S.prodMult=1;S.autoRate=0;S.offlineMult=1;
   UPGRADES.forEach(u=>{if(S.upgrades[u.id])applyUpgrade(u);});
+  S.clickMult*=recomputeAchieveMult();
+  if(!Number.isFinite(S.clickMult)||S.clickMult<=0)S.clickMult=1;
 }
 
 /* ── Click ── */
 function doClick(x,y){
   const p=clickPower();
-  S.money+=p;S.totalEarned+=p;S.stats.clicks++;
+  if(!(p>0)||!Number.isFinite(p))return;
+  S.money=clampNum(fin(S.money,0)+p,MAX_MONEY);
+  S.totalEarned=clampNum(fin(S.totalEarned,0)+p,MAX_MONEY);
+  S.stats.clicks=Math.max(0,Math.floor(fin(S.stats.clicks,0)))+1;
   snd(300+Math.random()*120,.05,'triangle');
   spawnFloat(p,x,y);spawnParticles(x,y,3);
   renderHUD();checkAchievements();
@@ -407,17 +497,47 @@ function spawnParticles(x,y,n){
 }
 
 /* ── Prestige ── */
-function prestigeGain(){return Math.floor(Math.sqrt(S.totalEarned/PRESTIGE_REQ));}
+function prestigeGain(){
+  const earned=fin(S.totalEarned,0);
+  if(earned<PRESTIGE_REQ)return 0;
+  const g=Math.floor(Math.sqrt(earned/PRESTIGE_REQ));
+  if(!Number.isFinite(g)||g<1)return 0;
+  return Math.min(g,MAX_PRESTIGE_GAIN);
+}
 function doPrestige(){
-  const g=prestigeGain();if(g<1)return;
-  if(!confirm(`Renascer e ganhar ${g} Refração(ões)?\nBônus permanente: +${g*25}% em tudo.\nProgresso resetado.`))return;
-  S.prestige+=g;S.stats.prestiges++;
-  const keep={prestige:S.prestige,achieveDone:S.achieveDone,achieveMult:S.achieveMult,achieveRewards:S.achieveRewards,stats:{...S.stats,peakProd:0}};
-  S=defaultState();BUILDINGS.forEach(b=>S.buildings[b.id]=0);
-  UPGRADES.forEach(u=>S.upgrades[u.id]=false);SYNERGIES.forEach(s=>S.synergies[s.id]=false);
-  S.prestige=keep.prestige;S.achieveDone=keep.achieveDone;S.achieveMult=keep.achieveMult;
-  S.achieveRewards=keep.achieveRewards;S.stats.prestiges=keep.stats.prestiges;
-  S.stats.clicks=keep.stats.clicks;S.stats.goldenEvents=keep.stats.goldenEvents;
+  const g=prestigeGain();if(!(g>=1))return;
+  if(!confirm(`Renascer e ganhar ${g} Refração(ões)?\nBônus permanente: +${g*25}% em tudo.\nZera créditos, edifícios, upgrades, sinergias e o pico desta run.\nRefração, conquistas e o contrato único permanecem.`))return;
+  const pending=unlockAchievements();
+  const keep={
+    prestige:Math.min(MAX_PRESTIGE,fin(S.prestige,0)+g),
+    achieveDone:S.achieveDone,
+    achieveRewards:S.achieveRewards||{},
+    clicks:Math.max(0,Math.floor(fin(S.stats.clicks,0))),
+    prestiges:Math.max(0,Math.floor(fin(S.stats.prestiges,0)))+1,
+    goldenEvents:Math.max(0,Math.floor(fin(S.stats.goldenEvents,0))),
+    playTime:Math.max(0,fin(S.stats.playTime,0)),
+    challenge:{progress:fin(S.challenge&&S.challenge.progress,0),done:!!(S.challenge&&S.challenge.done)}
+  };
+  S=defaultState();
+  BUILDINGS.forEach(b=>S.buildings[b.id]=0);
+  UPGRADES.forEach(u=>S.upgrades[u.id]=false);
+  SYNERGIES.forEach(s=>S.synergies[s.id]=false);
+  S.prestige=keep.prestige;
+  S.achieveDone=keep.achieveDone;
+  S.achieveRewards=keep.achieveRewards;
+  S.stats.clicks=keep.clicks;
+  S.stats.prestiges=keep.prestiges;
+  S.stats.goldenEvents=keep.goldenEvents;
+  S.stats.playTime=keep.playTime;
+  S.stats.peakProd=0;
+  S.stats.buys=0;
+  S.money=clampNum(pending.cash,MAX_MONEY);
+  S.totalEarned=S.money;
+  S.challenge=keep.challenge;
+  S.challengeMult=keep.challenge.done?CHALLENGE_MULT:1;
+  S.event=null;
+  reapplyUpgrades();
+  nextEventTime=Date.now()+30000+Math.random()*60000;
   snd(220,.4,'sine',.12);toast(`🌟 +${g} Refração! ×${prestigeMult().toFixed(2)} permanente`);
   renderFull();save();
 }
@@ -425,6 +545,7 @@ function doPrestige(){
 /* ── Golden events ── */
 let nextEventTime=Date.now()+30000+Math.random()*60000;
 function tickEvent(dt){
+  dt=fin(dt,0);if(dt<0)dt=0;if(dt>MAX_OFFLINE_H*3600)dt=MAX_OFFLINE_H*3600;
   if(S.event){
     S.event.remaining-=dt;
     if(S.event.remaining<=0){S.event=null;document.getElementById('eventBanner').style.display='none';
@@ -432,7 +553,8 @@ function tickEvent(dt){
     else{document.getElementById('eventTimer').textContent=Math.ceil(S.event.remaining)+'s';}
   }else if(Date.now()>=nextEventTime&&totalProd()>0){
     const e=GOLDEN_EVENTS[Math.floor(Math.random()*GOLDEN_EVENTS.length)];
-    S.event={id:e.id,remaining:e.duration};S.stats.goldenEvents++;
+    S.event={id:e.id,remaining:e.duration};
+    S.stats.goldenEvents=Math.max(0,Math.floor(fin(S.stats.goldenEvents,0)))+1;
     document.getElementById('eventBanner').style.display='block';
     document.getElementById('eventTitle').textContent=e.name;
     document.getElementById('eventDesc').textContent=e.desc;
@@ -444,34 +566,83 @@ function tickEvent(dt){
 }
 
 /* ── Achievements ── */
-function checkAchievements(){
-  let any=false;
+function unlockAchievements(){
+  let cash=0,any=false;
   ACHIEVEMENTS.forEach(a=>{
     if(S.achieveDone[a.id])return;
-    if(!a.check())return;
+    let ok=false;
+    try{ok=!!a.check();}catch(e){ok=false;}
+    if(!ok)return;
     S.achieveDone[a.id]=true;any=true;
-    if(a.reward.money)S.money+=a.reward.money;
-    if(a.reward.mult)S.achieveMult*=a.reward.mult;
-    if(a.reward.clickMult)S.clickMult*=a.reward.clickMult;
+    if(a.reward&&a.reward.money)cash+=fin(a.reward.money,0);
     snd(990,.2,'sine',.1);toast(`🏆 ${a.name}!`);
   });
-  if(any)renderLists();
+  if(any)reapplyUpgrades();
+  return {cash:clampNum(cash,MAX_MONEY),any};
+}
+function checkAchievements(){
+  const r=unlockAchievements();
+  if(r.cash>0)S.money=clampNum(fin(S.money,0)+r.cash,MAX_MONEY);
+  if(r.any)renderLists();
 }
 
 /* ── Save/Load ── */
 function sanitize(){
-  if(!S.buildings||typeof S.buildings!=='object')S.buildings={};
-  BUILDINGS.forEach(b=>S.buildings[b.id]=Math.max(0,Number(S.buildings[b.id])||0));
-  if(!S.upgrades)S.upgrades={};if(!S.synergies)S.synergies={};
-  if(!S.achieveDone)S.achieveDone={};if(!S.stats)S.stats={clicks:0,peakProd:0,buys:0,prestiges:0,goldenEvents:0,playTime:0};
-  S.money=Math.max(0,Number(S.money)||0);S.totalEarned=Math.max(0,Number(S.totalEarned)||0);
-  S.prestige=Math.max(0,Number(S.prestige)||0);S.achieveMult=Number(S.achieveMult)||1;
-  S.lastTick=Number(S.lastTick)||Date.now();
+  if(!S||typeof S!=='object')S=defaultState();
+  if(!S.buildings||typeof S.buildings!=='object'||Array.isArray(S.buildings))S.buildings={};
+  BUILDINGS.forEach(b=>{
+    const n=Math.floor(fin(S.buildings[b.id],0));
+    S.buildings[b.id]=n>0?n:0;
+  });
+  if(!S.upgrades||typeof S.upgrades!=='object')S.upgrades={};
+  UPGRADES.forEach(u=>S.upgrades[u.id]=!!S.upgrades[u.id]);
+  if(!S.synergies||typeof S.synergies!=='object')S.synergies={};
+  SYNERGIES.forEach(s=>S.synergies[s.id]=!!S.synergies[s.id]);
+  if(!S.achieveDone||typeof S.achieveDone!=='object')S.achieveDone={};
+  if(!S.achieveRewards||typeof S.achieveRewards!=='object')S.achieveRewards={};
+  const st=(S.stats&&typeof S.stats==='object')?S.stats:{};
+  S.stats={
+    clicks:Math.max(0,Math.floor(fin(st.clicks,0))),
+    peakProd:clampNum(st.peakProd,MAX_MONEY),
+    buys:Math.max(0,Math.floor(fin(st.buys,0))),
+    prestiges:Math.max(0,Math.floor(fin(st.prestiges,0))),
+    goldenEvents:Math.max(0,Math.floor(fin(st.goldenEvents,0))),
+    playTime:clampNum(st.playTime,1e12)
+  };
+  S.money=clampNum(S.money,MAX_MONEY);
+  S.totalEarned=clampNum(S.totalEarned,MAX_MONEY);
+  S.prestige=Math.min(MAX_PRESTIGE,Math.max(0,Math.floor(fin(S.prestige,0))));
+  S.achieveMult=safePos(S.achieveMult,1);
+  const now=Date.now();
+  let lt=fin(S.lastTick,now);
+  if(lt<1e12||lt>now+2000)lt=now;
+  S.lastTick=lt;
+  const ch=(S.challenge&&typeof S.challenge==='object')?S.challenge:{};
+  let prog=clampNum(ch.progress,MAX_MONEY), done=!!ch.done;
+  if(prog>=CHALLENGE_GOAL){prog=CHALLENGE_GOAL;done=true;}
+  if(done)prog=Math.min(prog,CHALLENGE_GOAL);
+  S.challenge={progress:prog,done};
+  S.challengeMult=done?CHALLENGE_MULT:1;
+  if(S.event){
+    const ev=GOLDEN_EVENTS.find(x=>x.id===S.event.id);
+    const rem=fin(S.event.remaining,0);
+    S.event=(ev&&rem>0)?{id:ev.id,remaining:Math.min(rem,ev.duration)}:null;
+  }else S.event=null;
+  S.clickMult=safePos(S.clickMult,1);
+  S.prodMult=safePos(S.prodMult,1);
+  S.autoRate=Math.max(0,fin(S.autoRate,0));
+  S.offlineMult=safePos(S.offlineMult,1);
+  S.saveVersion=2;
 }
 function save(){
+  sanitize();
   S.lastSave=Date.now();
-  localStorage.setItem(SAVE_KEY,JSON.stringify(S));
-  document.getElementById('saveStatus').textContent='💾 Salvo';
+  try{
+    const raw=JSON.stringify(S);
+    if(raw)localStorage.setItem(SAVE_KEY,raw);
+  }catch(e){}
+  const st=document.getElementById('saveStatus');
+  if(st)st.textContent='💾 Salvo';
 }
 function load(){
   try{
@@ -480,36 +651,84 @@ function load(){
     S={...defaultState(),...JSON.parse(raw)};sanitize();reapplyUpgrades();
   }catch(e){}
 }
+let offlineBannerToken=0;
+function offlineFactor(dt){
+  const cap=Math.min(Math.max(fin(dt,0),0),MAX_OFFLINE_H*3600);
+  return safePos(S.offlineMult)*(1+Math.min(cap/3600,24)*0.1);
+}
+function showOffline(elapsed,income){
+  const cap=Math.min(Math.max(fin(elapsed,0),0),MAX_OFFLINE_H*3600);
+  const h=Math.floor(cap/3600),m=Math.floor((cap%3600)/60);
+  const el=document.getElementById('offlineText'),box=document.getElementById('offlineBanner');
+  if(!el||!box)return;
+  el.textContent=`Ausente ${h?h+'h ':''}${m}min → +${fmt(income)} ₵ (offline ×${offlineFactor(cap).toFixed(1)})`;
+  box.style.display='block';
+  const token=++offlineBannerToken;
+  setTimeout(()=>{if(token===offlineBannerToken)box.style.display='none';},8000);
+}
+function scaleIncome(rate,seconds,extra){
+  if(!(rate>0)||!(seconds>0))return 0;
+  const m=extra>0&&Number.isFinite(extra)?extra:1;
+  const span=seconds*m;
+  if(!Number.isFinite(span)||span<=0)return 0;
+  if(rate>MAX_MONEY/span)return MAX_MONEY;
+  const income=rate*span;
+  if(!Number.isFinite(income)||income<=0)return 0;
+  return Math.min(income,MAX_MONEY);
+}
+function noteChallenge(amount){
+  if(!S.challenge)S.challenge={progress:0,done:false};
+  if(S.challenge.done)return;
+  if(!(amount>0)||!Number.isFinite(amount))return;
+  const next=fin(S.challenge.progress,0)+amount;
+  if(next>=CHALLENGE_GOAL){
+    S.challenge.progress=CHALLENGE_GOAL;
+    S.challenge.done=true;
+    S.challengeMult=CHALLENGE_MULT;
+    toast('🎯 Contrato cumprido! Lente Mestra: produção ×1,15 permanente');
+    snd(880,.25,'sine',.12);
+  }else S.challenge.progress=next;
+}
+function grantProduction(dt,offline){
+  dt=fin(dt,0);
+  if(dt<=0)return 0;
+  if(dt>MAX_OFFLINE_H*3600)dt=MAX_OFFLINE_H*3600;
+  S.stats.playTime=clampNum(fin(S.stats.playTime,0)+dt,1e12);
+  const rate=totalProd(!!offline);
+  const income=scaleIncome(rate,dt,offline?offlineFactor(dt):1);
+  if(income<=0)return 0;
+  S.money=clampNum(fin(S.money,0)+income,MAX_MONEY);
+  S.totalEarned=clampNum(fin(S.totalEarned,0)+income,MAX_MONEY);
+  noteChallenge(income);
+  return income;
+}
 function applyOffline(){
-  const now=Date.now(),elapsed=(now-S.lastTick)/1000;
-  if(elapsed<3){S.lastTick=now;return;}
-  const cap=Math.min(elapsed,MAX_OFFLINE_H*3600);
-  const offlineBonus=1+Math.min(cap/3600,24)*0.1;
-  const income=totalProd()*cap*S.offlineMult*offlineBonus;
-  if(income>0){
-    S.money+=income;S.totalEarned+=income;
-    const h=Math.floor(cap/3600),m=Math.floor((cap%3600)/60);
-    document.getElementById('offlineText').textContent=
-      `Ausente ${h?h+'h ':''}${m}min → +${fmt(income)} ₵ (×${offlineBonus.toFixed(1)} bônus offline)`;
-    document.getElementById('offlineBanner').style.display='block';
-    setTimeout(()=>document.getElementById('offlineBanner').style.display='none',8000);
-  }
+  const now=Date.now();
+  const elapsed=(now-fin(S.lastTick,now))/1000;
+  if(!Number.isFinite(elapsed)||elapsed<0){S.lastTick=now;return;}
   S.lastTick=now;
+  if(elapsed<OFFLINE_MIN_LOAD)return;
+  const income=grantProduction(elapsed,true);
+  if(income>0)showOffline(elapsed,income);
 }
 
 /* ── Game loop ── */
 function tick(){
-  const now=Date.now(),dt=(now-S.lastTick)/1000;
-  S.lastTick=now;S.stats.playTime+=dt;
-  if(dt>0&&dt<60){
-    const inc=totalProd()*dt;
-    if(inc>0&&isFinite(inc)){S.money+=inc;S.totalEarned+=inc;}
-  }
+  const now=Date.now();
+  let dt=(now-fin(S.lastTick,now))/1000;
+  S.lastTick=now;
+  S.money=clampNum(S.money,MAX_MONEY);
+  S.totalEarned=clampNum(S.totalEarned,MAX_MONEY);
+  if(!Number.isFinite(dt)||dt<0)dt=0;
+  if(dt>=OFFLINE_MIN_TICK){
+    const income=grantProduction(dt,true);
+    if(income>0)showOffline(dt,income);
+  }else if(dt>0)grantProduction(dt,false);
   const prod=totalProd();
-  if(prod>S.stats.peakProd)S.stats.peakProd=prod;
+  if(prod>fin(S.stats.peakProd,0))S.stats.peakProd=prod;
   tickEvent(dt);
   renderHUD();
-  if(!tick.lt||now-tick.lt>1000){renderLists();tick.lt=now;}
+  if(!tick.lt||now-tick.lt>1000){renderLists();checkAchievements();tick.lt=now;}
   unlockTabs();
 }
 
@@ -518,7 +737,8 @@ function renderHUD(){
   document.getElementById('moneyVal').textContent=fmt(S.money);
   document.getElementById('incomeVal').textContent='+'+fmtR(totalProd())+'/s';
   document.getElementById('clickVal').textContent='+'+fmt(clickPower());
-  document.getElementById('multVal').textContent='×'+(S.prodMult*prestigeMult()*achieveMult()*eventMult('prod')).toFixed(1)+' global';
+  const gmul=safePos(S.prodMult)*prestigeMult()*achieveMult()*eventMult('prod')*challengeMult();
+  document.getElementById('multVal').textContent='×'+(Number.isFinite(gmul)?gmul:1).toFixed(1)+' global';
   document.getElementById('clickPowerLbl').textContent='+'+fmt(clickPower())+' ₵ por clique';
   if(S.prestige>0){document.getElementById('prestigeHud').style.display='block';
     document.getElementById('prestigeVal').textContent=S.prestige;
@@ -530,6 +750,49 @@ function renderHUD(){
   const icons=['🔬','⚙️','🏭','🌐','👑','💎'];
   document.getElementById('mainIcon').textContent=icons[tier];
   renderTierBar();
+  renderChallenge();
+  syncEventUI();
+}
+function syncEventUI(){
+  const box=document.getElementById('eventBanner'),zone=document.getElementById('clickZone'),e=eventInfo();
+  if(!e){
+    if(box)box.style.display='none';
+    if(zone)zone.classList.remove('golden');
+    return;
+  }
+  if(box){
+    box.style.display='block';
+    document.getElementById('eventTitle').textContent=e.name;
+    document.getElementById('eventDesc').textContent=e.desc;
+    document.getElementById('eventTimer').textContent=Math.ceil(fin(S.event.remaining,0))+'s';
+  }
+  if(zone)zone.classList.add('golden');
+}
+function renderChallenge(){
+  if(!S.challenge)S.challenge={progress:0,done:false};
+  const goal=CHALLENGE_GOAL;
+  const prog=Math.min(goal,Math.max(0,fin(S.challenge.progress,0)));
+  const pct=Math.max(0,Math.min(100,(prog/goal)*100));
+  const box=document.getElementById('challengeBox');
+  if(!box)return;
+  box.classList.toggle('done',!!S.challenge.done);
+  const fill=document.getElementById('challengeFill');
+  if(fill)fill.style.width=pct.toFixed(2)+'%';
+  const title=document.getElementById('challengeTitle');
+  const rew=document.getElementById('challengeReward');
+  const desc=document.getElementById('challengeDesc');
+  const meta=document.getElementById('challengeMeta');
+  if(S.challenge.done){
+    if(title)title.textContent='🎯 Contrato cumprido — Lente Mestra';
+    if(rew)rew.textContent='Produção ×'+CHALLENGE_MULT.toFixed(2)+' permanente';
+    if(desc)desc.textContent='Recompensa única já aplicada. Continua valendo depois da refração.';
+    if(meta)meta.textContent='100% · '+fmt(goal)+' ₵';
+  }else{
+    if(title)title.textContent='🎯 Contrato Único — Lente Mestra';
+    if(rew)rew.textContent='Recompensa única: produção ×'+CHALLENGE_MULT.toFixed(2);
+    if(desc)desc.textContent='Produza '+fmt(goal)+' ₵ com a fábrica (offline conta). Cliques manuais não entram.';
+    if(meta)meta.textContent=fmt(prog)+' / '+fmt(goal)+' ₵ · '+pct.toFixed(1).replace('.',',')+'%';
+  }
 }
 function renderTierBar(){
   document.getElementById('tierBar').innerHTML=TIERS.map((t,i)=>{
@@ -546,15 +809,16 @@ function renderLists(){
     const locked=!tierUnlocked(t);
     html+=`<div class="section-title">${TIERS[t].icon} ${TIERS[t].name}${locked?' 🔒':''}</div>`;
     html+=bs.map(b=>{
-      const owned=Number(S.buildings[b.id])||0,c=cost(b,owned),can=S.money>=c&&!locked;
-      const prod=buildingProd(b)*S.prodMult*prestigeMult()*achieveMult()*eventMult('prod');
+      const owned=Math.max(0,Math.floor(fin(S.buildings[b.id],0))),c=cost(b,owned);
+      const can=Number.isFinite(c)&&c>0&&Number.isFinite(S.money)&&S.money>=c&&!locked;
+      const prod=buildingProd(b)*safePos(S.prodMult)*prestigeMult()*achieveMult()*eventMult('prod')*challengeMult();
       return`<div class="item-card ${can?'can-buy':''}${locked?' locked':''}" data-buy="b" data-id="${b.id}">
         <div class="item-icon">${b.icon}</div><div class="item-info">
           <div class="item-name">${b.name} <span class="badge-sm badge-tier">T${t+1}</span></div>
           <div class="item-desc">${b.desc}</div>
           <div class="item-meta">${owned?`<span class="meta-prod">+${fmtR(prod)}/s</span>`:''}<span class="meta-owned">×${owned}</span>
           ${synergyMult(b.id)>1?`<span class="meta-synergy">🔗 ×${synergyMult(b.id).toFixed(2)}</span>`:''}</div>
-        </div><button class="buy-btn" ${can?'':'disabled'}>${fmt(c)} ₵</button></div>`;
+        </div><button class="buy-btn" ${can?'':'disabled'}>${Number.isFinite(c)?fmt(c)+' ₵':'Máx'}</button></div>`;
     }).join('');
   }
   document.getElementById('buildingsList').innerHTML=html;
@@ -602,7 +866,8 @@ function renderLists(){
     ['✨ Eventos Dourados',S.stats.goldenEvents],['⏱️ Tempo Jogado',fmtT(S.stats.playTime)],
     ['🔗 Sinergias',Object.values(S.synergies).filter(v=>v).length],
     ['🏆 Conquistas',Object.keys(S.achieveDone).length+'/'+ACHIEVEMENTS.length],
-    ['💎 Mult. Conquistas','×'+S.achieveMult.toFixed(2)],['🌙 Mult. Offline','×'+S.offlineMult],
+    ['💎 Mult. Conquistas','×'+achieveMult().toFixed(2)],['🌙 Mult. Offline','×'+safePos(S.offlineMult)],
+    ['🎯 Contrato',S.challenge&&S.challenge.done?'Cumprido':fmt(S.challenge?S.challenge.progress:0)+'/'+fmt(CHALLENGE_GOAL)],
   ].map(([l,v])=>`<div class="stat-card"><div class="num">${v}</div><div class="lbl">${l}</div></div>`).join('');
 }
 function renderFull(){renderHUD();renderLists();unlockTabs();}
@@ -623,8 +888,10 @@ document.getElementById('tabBar').addEventListener('click',e=>{
 document.getElementById('clickZone').addEventListener('click',e=>doClick(e.clientX,e.clientY));
 document.getElementById('clickZone').addEventListener('touchstart',e=>{e.preventDefault();const t=e.touches[0];doClick(t.clientX,t.clientY);},{passive:false});
 document.getElementById('panel-buildings').addEventListener('click',e=>{
-  const btn=e.target.closest('[data-buy="b"]');if(!btn)return;
-  const id=btn.dataset.id;if(e.target.closest('.buy-btn')||btn.classList.contains('can-buy'))buyBuilding(id);
+  const card=e.target.closest('[data-buy="b"]');if(!card)return;
+  const pressed=e.target.closest('.buy-btn');
+  if(pressed&&pressed.disabled)return;
+  if(pressed||card.classList.contains('can-buy'))buyBuilding(card.dataset.id);
 });
 document.getElementById('panel-upgrades').addEventListener('click',e=>{
   const btn=e.target.closest('.buy-btn');if(!btn||btn.disabled)return;
@@ -640,7 +907,7 @@ document.getElementById('exportBtn').addEventListener('click',()=>{
 document.getElementById('importFile').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;
   const r=new FileReader();r.onload=()=>{
-    try{S={...defaultState(),...JSON.parse(r.result)};sanitize();reapplyUpgrades();renderFull();save();toast('📥 Save importado!');}
+    try{S={...defaultState(),...JSON.parse(r.result)};sanitize();S.lastTick=Date.now();reapplyUpgrades();renderFull();save();toast('📥 Save importado!');}
     catch(err){toast('❌ Save inválido!');}
   };r.readAsText(f);e.target.value='';
 });
@@ -649,7 +916,10 @@ document.getElementById('resetBtn').addEventListener('click',()=>{
 });
 
 /* ── Init ── */
-sanitize();load();sanitize();reapplyUpgrades();applyOffline();renderFull();checkAchievements();
+sanitize();load();sanitize();reapplyUpgrades();applyOffline();
+const bootProd=totalProd();
+if(bootProd>fin(S.stats.peakProd,0))S.stats.peakProd=bootProd;
+renderFull();checkAchievements();
 setInterval(tick,TICK_MS);setInterval(save,5000);
 window.addEventListener('beforeunload',save);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else{applyOffline();renderFull();}});

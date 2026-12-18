@@ -208,6 +208,7 @@
     .stats {
       display: flex;
       gap: 1rem;
+      flex-wrap: wrap;
     }
 
     .stat {
@@ -235,6 +236,32 @@
       color: var(--text);
     }
 
+    .stat-value.combo-hot {
+      color: var(--success);
+    }
+
+    .combo-banner {
+      min-height: 1.4rem;
+      width: 100%;
+      text-align: center;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--success);
+    }
+
+    .combo-banner.bad {
+      color: var(--accent);
+    }
+
+    .combo-banner.pop {
+      animation: comboPop 0.35s ease;
+    }
+
+    @keyframes comboPop {
+      from { opacity: 0.35; }
+      to { opacity: 1; }
+    }
+
     .btn-small {
       padding: 0.5rem 1rem;
       font-size: 0.85rem;
@@ -249,6 +276,12 @@
       width: 100%;
       justify-content: center;
       perspective: 1000px;
+    }
+
+    /* Grade iniciante: 4x3 */
+    .board.mini {
+      grid-template-columns: repeat(4, var(--card-size));
+      grid-template-rows: repeat(3, var(--card-size));
     }
 
     /* Grade fácil: 4x4 */
@@ -292,13 +325,18 @@
     }
 
     .card.mismatch {
-      animation: shake 0.5s ease;
+      animation: shake 0.45s ease;
     }
 
+    /* Não animar transform: é a propriedade do flip e trava a volta da carta. */
     @keyframes shake {
-      0%, 100% { transform: rotateY(180deg) translateX(0); }
-      25% { transform: rotateY(180deg) translateX(-6px); }
-      75% { transform: rotateY(180deg) translateX(6px); }
+      0%, 100% { translate: 0 0; }
+      25% { translate: -6px 0; }
+      75% { translate: 6px 0; }
+    }
+
+    .board.locked .card {
+      pointer-events: none;
     }
 
     .card.disabled {
@@ -381,6 +419,7 @@
       gap: 1.5rem;
       justify-content: center;
       margin: 1rem 0;
+      flex-wrap: wrap;
     }
 
     .win-stat {
@@ -445,7 +484,8 @@
         gap: 5px;
       }
 
-      .board.easy {
+      .board.easy,
+      .board.mini {
         --card-size: clamp(52px, 20vw, 72px);
       }
     }
@@ -465,6 +505,9 @@
       <p class="menu-subtitle">Encontre todos os pares de cartas!</p>
 
       <div class="difficulty-buttons">
+        <button class="btn btn-primary" data-difficulty="mini">
+          <span class="btn-icon">🍀</span> Iniciante — 4×3
+        </button>
         <button class="btn btn-primary" data-difficulty="easy">
           <span class="btn-icon">😊</span> Fácil — 4×4
         </button>
@@ -476,6 +519,10 @@
       <div class="best-times">
         <h3>🏆 Melhores Tempos</h3>
         <ul>
+          <li>
+            <span class="label">Iniciante (4×3)</span>
+            <span class="value" id="best-mini">—</span>
+          </li>
           <li>
             <span class="label">Fácil (4×4)</span>
             <span class="value" id="best-easy">—</span>
@@ -500,9 +547,18 @@
             <span class="stat-label">Jogadas</span>
             <span class="stat-value" id="moves">0</span>
           </div>
+          <div class="stat">
+            <span class="stat-label">Combo</span>
+            <span class="stat-value" id="combo">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Pontos</span>
+            <span class="stat-value" id="score">0</span>
+          </div>
         </div>
         <button class="btn btn-secondary btn-small" id="btn-restart">↻ Reiniciar</button>
       </div>
+      <p id="combo-banner" class="combo-banner" aria-live="polite"></p>
 
       <div id="board" class="board easy" role="grid" aria-label="Tabuleiro de memória"></div>
     </section>
@@ -522,6 +578,14 @@
           <div class="number" id="win-moves">0</div>
           <div class="desc">Jogadas</div>
         </div>
+        <div class="win-stat">
+          <div class="number" id="win-score">0</div>
+          <div class="desc">Pontos</div>
+        </div>
+        <div class="win-stat">
+          <div class="number" id="win-combo">0</div>
+          <div class="desc">Melhor combo</div>
+        </div>
       </div>
 
       <p id="new-record" class="new-record" style="display: none;">✨ Novo recorde!</p>
@@ -538,9 +602,12 @@
        CONFIGURAÇÃO E CONSTANTES
        ============================================ */
     const DIFFICULTY = {
+      mini: { cols: 4, rows: 3, pairs: 6 },
       easy: { cols: 4, rows: 4, pairs: 8 },
       hard: { cols: 6, rows: 4, pairs: 12 }
     };
+
+    const FLIP_MS = 400;
 
     // Pool de emojis para as cartas
     const EMOJI_POOL = [
@@ -552,13 +619,19 @@
       '⚽', '🏀', '🎾', '🎱', '🎸', '🎹', '🎺', '🎻'
     ];
 
+    // easy/hard são os recordes antigos; mini é o 4×3. Não renomear.
     const STORAGE_KEY = 'memory-match-best-times';
 
     /* ============================================
        ESTADO DO JOGO
        ============================================ */
+    let gameGen = 0;
+    let timerHandle = null;
+    const pending = [];
+
     let state = {
       difficulty: 'easy',
+      generation: 0,
       cards: [],           // array de emojis embaralhados (pares duplicados)
       flipped: [],         // índices das cartas viradas (máx 2)
       matched: new Set(),  // índices já combinados
@@ -566,7 +639,11 @@
       seconds: 0,
       timerId: null,
       isLocked: false,     // bloqueia cliques durante animação
-      gameStarted: false
+      gameStarted: false,
+      won: false,
+      combo: 0,
+      bestCombo: 0,
+      score: 0
     };
 
     /* ============================================
@@ -581,8 +658,14 @@
     const boardEl = document.getElementById('board');
     const timerEl = document.getElementById('timer');
     const movesEl = document.getElementById('moves');
-    const bestEasyEl = document.getElementById('best-easy');
-    const bestHardEl = document.getElementById('best-hard');
+    const comboEl = document.getElementById('combo');
+    const scoreEl = document.getElementById('score');
+    const comboBanner = document.getElementById('combo-banner');
+    const bestEls = {
+      mini: document.getElementById('best-mini'),
+      easy: document.getElementById('best-easy'),
+      hard: document.getElementById('best-hard')
+    };
 
     /* ============================================
        ÁUDIO — Web Audio API (sons sintetizados)
@@ -603,16 +686,20 @@
     /** Toca um tom com frequência, duração e tipo de onda */
     function playTone(freq, duration, type = 'sine', volume = 0.15) {
       if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.start(audioCtx.currentTime);
-      osc.stop(audioCtx.currentTime + duration);
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (err) {
+        // áudio fechado não pode impedir vitória nem desvirar carta
+      }
     }
 
     /** Som ao virar carta */
@@ -645,17 +732,22 @@
        LOCALSTORAGE — Melhores tempos
        ============================================ */
     function getBestTimes() {
+      const empty = { mini: null, easy: null, hard: null };
       try {
         const data = localStorage.getItem(STORAGE_KEY);
-        return data ? JSON.parse(data) : { easy: null, hard: null };
-      } catch {
-        return { easy: null, hard: null };
+        if (!data) return { ...empty };
+        const parsed = JSON.parse(data);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...empty };
+        return { ...empty, ...parsed };
+      } catch (err) {
+        return { ...empty };
       }
     }
 
     function saveBestTime(difficulty, seconds) {
       const best = getBestTimes();
-      if (best[difficulty] === null || seconds < best[difficulty]) {
+      const prev = best[difficulty];
+      if (prev === null || prev === undefined || seconds < prev) {
         best[difficulty] = seconds;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(best));
         return true;
@@ -671,10 +763,11 @@
 
     function updateBestTimesDisplay() {
       const best = getBestTimes();
-      [bestEasyEl, bestHardEl].forEach((el, i) => {
-        const key = i === 0 ? 'easy' : 'hard';
+      Object.keys(bestEls).forEach((key) => {
+        const el = bestEls[key];
+        if (!el) return;
         const val = best[key];
-        if (val !== null) {
+        if (typeof val === 'number') {
           el.textContent = formatTime(val);
           el.classList.remove('none');
         } else {
@@ -696,45 +789,155 @@
        LÓGICA DO JOGO
        ============================================ */
 
-    /** Embaralha array (Fisher-Yates) */
+    /** Embaralha array (Fisher-Yates) — permutação, não descarta item */
     function shuffle(array) {
-      const arr = [...array];
+      const arr = array.slice();
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
       }
       return arr;
     }
 
-    /** Gera pares de emojis para a dificuldade escolhida */
+    function deckIsValid(deck, pairCount) {
+      if (deck.length !== pairCount * 2) return false;
+      const tally = new Map();
+      for (let i = 0; i < deck.length; i++) {
+        tally.set(deck[i], (tally.get(deck[i]) || 0) + 1);
+      }
+      if (tally.size !== pairCount) return false;
+      for (const count of tally.values()) {
+        if (count !== 2) return false;
+      }
+      return true;
+    }
+
+    /** Um símbolo distinto por par, duplicado exatamente uma vez */
     function generateCards(pairCount) {
-      const selected = shuffle(EMOJI_POOL).slice(0, pairCount);
-      return shuffle([...selected, ...selected]);
+      const unique = [];
+      const seen = new Set();
+      for (let i = 0; i < EMOJI_POOL.length; i++) {
+        const emoji = EMOJI_POOL[i];
+        if (seen.has(emoji)) continue;
+        seen.add(emoji);
+        unique.push(emoji);
+      }
+      const picked = shuffle(unique).slice(0, pairCount);
+      const pairs = [];
+      for (let i = 0; i < picked.length; i++) {
+        pairs.push(picked[i], picked[i]);
+      }
+      let deck = shuffle(pairs);
+      if (!deckIsValid(deck, pairCount)) deck = shuffle(pairs);
+      return deck;
+    }
+
+    function later(fn, ms) {
+      const gen = state.generation;
+      const id = setTimeout(() => {
+        const idx = pending.indexOf(id);
+        if (idx >= 0) pending.splice(idx, 1);
+        if (gen !== state.generation) return;
+        fn();
+      }, ms);
+      pending.push(id);
+    }
+
+    function clearPending() {
+      for (let i = 0; i < pending.length; i++) clearTimeout(pending[i]);
+      pending.length = 0;
+    }
+
+    function setLocked(locked) {
+      state.isLocked = locked;
+      boardEl.classList.toggle('locked', locked);
+      boardEl.setAttribute('aria-busy', locked ? 'true' : 'false');
+    }
+
+    function updateComboUi(mode, timeCut, points) {
+      comboEl.textContent = String(state.combo);
+      scoreEl.textContent = String(state.score);
+      comboEl.classList.toggle('combo-hot', state.combo >= 2);
+      comboBanner.classList.remove('pop', 'bad');
+      if (mode === 'hit' && state.combo >= 2) {
+        const bits = ['Combo ×' + state.combo];
+        if (timeCut > 0) bits.push('-' + timeCut + 's');
+        bits.push('+' + points + ' pts');
+        comboBanner.textContent = bits.join(' · ');
+        void comboBanner.offsetWidth;
+        comboBanner.classList.add('pop');
+        return;
+      }
+      if (mode === 'miss') {
+        comboBanner.textContent = 'Combo zerado';
+        comboBanner.classList.add('bad');
+        return;
+      }
+      comboBanner.textContent = '';
+    }
+
+    function applyCombo() {
+      state.combo += 1;
+      if (state.combo > state.bestCombo) state.bestCombo = state.combo;
+      const points = 100 * state.combo;
+      state.score += points;
+      let timeCut = 0;
+      if (state.combo >= 2) {
+        timeCut = state.combo - 1;
+        if (timeCut > state.seconds) timeCut = state.seconds;
+        state.seconds -= timeCut;
+        timerEl.textContent = formatTime(state.seconds);
+      }
+      updateComboUi('hit', timeCut, points);
+    }
+
+    function allMatched() {
+      if (state.cards.length === 0 || state.matched.size !== state.cards.length) return false;
+      for (let i = 0; i < state.cards.length; i++) {
+        if (!state.matched.has(i)) return false;
+      }
+      return true;
     }
 
     /** Inicia novo jogo */
     function startGame(difficulty) {
-      initAudio();
       const config = DIFFICULTY[difficulty];
+      if (!config || config.cols * config.rows !== config.pairs * 2) return;
+      const cards = generateCards(config.pairs);
+      if (!deckIsValid(cards, config.pairs) || cards.length !== config.cols * config.rows) return;
+      initAudio();
+      clearPending();
+      stopTimer();
+      gameGen += 1;
       state = {
         difficulty,
-        cards: generateCards(config.pairs),
+        generation: gameGen,
+        cards,
         flipped: [],
         matched: new Set(),
         moves: 0,
         seconds: 0,
         timerId: null,
         isLocked: false,
-        gameStarted: false
+        gameStarted: false,
+        won: false,
+        combo: 0,
+        bestCombo: 0,
+        score: 0
       };
 
       boardEl.className = `board ${difficulty}`;
+      boardEl.style.gridTemplateColumns = `repeat(${config.cols}, var(--card-size))`;
+      boardEl.style.gridTemplateRows = `repeat(${config.rows}, var(--card-size))`;
       boardEl.innerHTML = '';
+      boardEl.setAttribute('aria-busy', 'false');
 
       state.cards.forEach((emoji, index) => {
         const card = document.createElement('div');
         card.className = 'card';
-        card.dataset.index = index;
+        card.dataset.index = String(index);
         card.setAttribute('role', 'gridcell');
         card.setAttribute('aria-label', 'Carta virada para baixo');
         card.innerHTML = `
@@ -747,24 +950,29 @@
 
       timerEl.textContent = '00:00';
       movesEl.textContent = '0';
+      updateComboUi('clear');
       showScreen('game');
     }
 
-    /** Inicia o cronômetro */
+    /** Inicia o cronômetro. O id fica fora de state para o replace não vazar o intervalo. */
     function startTimer() {
-      if (state.timerId) return;
-      state.timerId = setInterval(() => {
+      if (timerHandle !== null || state.won) return;
+      const gen = state.generation;
+      timerHandle = setInterval(() => {
+        if (gen !== state.generation || state.won) return;
         state.seconds++;
         timerEl.textContent = formatTime(state.seconds);
       }, 1000);
+      state.timerId = timerHandle;
     }
 
     /** Para o cronômetro */
     function stopTimer() {
-      if (state.timerId) {
-        clearInterval(state.timerId);
-        state.timerId = null;
+      if (timerHandle !== null) {
+        clearInterval(timerHandle);
+        timerHandle = null;
       }
+      state.timerId = null;
     }
 
     /** Retorna elemento DOM da carta pelo índice */
@@ -772,9 +980,18 @@
       return boardEl.querySelector(`[data-index="${index}"]`);
     }
 
+    function unflipCard(card) {
+      if (!card || card.classList.contains('matched')) return;
+      card.classList.remove('mismatch');
+      void card.offsetWidth;
+      card.classList.remove('flipped');
+      card.setAttribute('aria-label', 'Carta virada para baixo');
+    }
+
     /** Manipula clique em uma carta */
     function handleCardClick(index) {
-      if (state.isLocked) return;
+      if (state.won || state.isLocked) return;
+      if (state.flipped.length >= 2) return;
       if (state.matched.has(index)) return;
       if (state.flipped.includes(index)) return;
 
@@ -785,55 +1002,70 @@
       }
 
       const cardEl = getCardEl(index);
+      if (!cardEl) return;
       cardEl.classList.add('flipped');
+      cardEl.setAttribute('aria-label', 'Carta ' + state.cards[index]);
       state.flipped.push(index);
       soundFlip();
 
       if (state.flipped.length === 2) {
         state.moves++;
         movesEl.textContent = state.moves;
+        setLocked(true);
         checkMatch();
       }
     }
 
     /** Verifica se as duas cartas viradas formam par */
     function checkMatch() {
-      state.isLocked = true;
-      const [i1, i2] = state.flipped;
+      setLocked(true);
+      const i1 = state.flipped[0];
+      const i2 = state.flipped[1];
       const match = state.cards[i1] === state.cards[i2];
       const card1 = getCardEl(i1);
       const card2 = getCardEl(i2);
 
       if (match) {
-        setTimeout(() => {
-          card1.classList.add('matched');
-          card2.classList.add('matched');
+        later(() => {
+          if (card1) card1.classList.add('matched');
+          if (card2) card2.classList.add('matched');
           state.matched.add(i1);
           state.matched.add(i2);
-          state.flipped = [];
-          state.isLocked = false;
-          soundMatch();
-
-          if (state.matched.size === state.cards.length) {
+          if (state.flipped[0] === i1 && state.flipped[1] === i2) state.flipped = [];
+          applyCombo();
+          if (allMatched()) {
             handleWin();
+            return;
           }
-        }, 400);
-      } else {
-        card1.classList.add('mismatch');
-        card2.classList.add('mismatch');
-        soundMismatch();
-
-        setTimeout(() => {
-          card1.classList.remove('flipped', 'mismatch');
-          card2.classList.remove('flipped', 'mismatch');
-          state.flipped = [];
-          state.isLocked = false;
-        }, 900);
+          setLocked(false);
+          soundMatch();
+        }, 420);
+        return;
       }
+
+      if (card1) card1.classList.add('mismatch');
+      if (card2) card2.classList.add('mismatch');
+      soundMismatch();
+      const broke = state.combo >= 2;
+      state.combo = 0;
+      updateComboUi(broke ? 'miss' : 'clear');
+
+      later(() => {
+        unflipCard(card1);
+        unflipCard(card2);
+        if (state.flipped[0] === i1 && state.flipped[1] === i2) state.flipped = [];
+        later(() => {
+          if (state.won) return;
+          setLocked(false);
+        }, FLIP_MS);
+      }, 700);
     }
 
     /** Vitória — exibe tela final e salva recorde */
     function handleWin() {
+      if (state.won || !allMatched()) return;
+      state.won = true;
+      setLocked(true);
       stopTimer();
       soundWin();
 
@@ -842,14 +1074,18 @@
 
       document.getElementById('win-time').textContent = formatTime(state.seconds);
       document.getElementById('win-moves').textContent = state.moves;
+      document.getElementById('win-score').textContent = state.score;
+      document.getElementById('win-combo').textContent = state.bestCombo;
       document.getElementById('new-record').style.display = isNewRecord ? 'block' : 'none';
 
-      setTimeout(() => showScreen('win'), 600);
+      later(() => {
+        if (!state.won) return;
+        showScreen('win');
+      }, 600);
     }
 
     /** Reinicia o jogo atual */
     function restartGame() {
-      stopTimer();
       startGame(state.difficulty);
     }
 
@@ -874,6 +1110,7 @@
 
     // Voltar ao menu
     document.getElementById('btn-menu').addEventListener('click', () => {
+      clearPending();
       stopTimer();
       showScreen('menu');
     });

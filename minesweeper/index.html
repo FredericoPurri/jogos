@@ -145,6 +145,15 @@
       border-radius: 12px;
     }
 
+    .stat-box.overflag { color: var(--flag); }
+
+    .diff-record {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      min-height: 1.2em;
+      text-align: center;
+    }
+
     .stat-box {
       display: flex;
       align-items: center;
@@ -398,6 +407,8 @@
       </div>
     </div>
 
+    <div id="diff-record" class="diff-record"></div>
+
     <div class="grid-wrapper">
       <div class="grid" id="grid"></div>
     </div>
@@ -426,6 +437,11 @@
     intermediate: { rows: 16, cols: 16, mines: 40 }
   };
 
+  const DIFF_LABELS = {
+    beginner: 'Iniciante',
+    intermediate: 'Intermediário'
+  };
+
   const STORAGE_KEY = 'minesweeper_best';
 
   // ── Estado do jogo ────────────────────────────────────────────
@@ -442,13 +458,18 @@
     firstClick: true,
     flagsPlaced: 0,
     cellsRevealed: 0,
-    timerInterval: null,
     seconds: 0,
     longPressTimer: null,
     longPressTriggered: false,
     explodedCell: null,   // [r, c] da mina que explodiu
     touchCell: null       // célula sob o dedo (mobile)
   };
+
+  // Fora do state: startGame troca o objeto e não pode perder o id do intervalo.
+  let timerId = null;
+  let leftDown = false;
+  let rightDown = false;
+  let suppressNextContextMenu = false;
 
   // ── Elementos DOM ─────────────────────────────────────────────
   const $ = id => document.getElementById(id);
@@ -509,6 +530,13 @@
     return String(s).padStart(3, '0');
   }
 
+  /** Minas restantes. Negativo fica visível (pad3 esmagava em 000). */
+  function formatMineCount(n) {
+    if (n >= 0) return pad3(n);
+    if (n >= -99) return '-' + String(-n).padStart(2, '0');
+    return String(n);
+  }
+
   /** Retorna melhores tempos do localStorage. */
   function getBestTimes() {
     try {
@@ -519,7 +547,7 @@
   /** Salva melhor tempo se for recorde. Retorna true se novo recorde. */
   function saveBestTime(diff, seconds) {
     const bests = getBestTimes();
-    if (!bests[diff] || seconds < bests[diff]) {
+    if (bests[diff] == null || seconds < bests[diff]) {
       bests[diff] = seconds;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(bests));
       return true;
@@ -534,6 +562,14 @@
       'Iniciante: ' + (bests.beginner != null ? formatTime(bests.beginner) : '—');
     $('best-intermediate').textContent =
       'Intermediário: ' + (bests.intermediate != null ? formatTime(bests.intermediate) : '—');
+  }
+
+  function updateRecordDisplay() {
+    const el = $('diff-record');
+    if (!el) return;
+    const label = DIFF_LABELS[state.diff] || state.diff;
+    const best = getBestTimes()[state.diff];
+    el.textContent = 'Recorde ' + label + ': ' + (best != null ? formatTime(best) : '—');
   }
 
   function formatTime(s) {
@@ -554,6 +590,8 @@
    * Primeiro clique sempre seguro.
    */
   function placeMines(rows, cols, mineCount, safeR, safeC) {
+    safeR = +safeR;
+    safeC = +safeC;
     const board = createEmptyBoard(rows, cols);
     const positions = [];
 
@@ -567,9 +605,21 @@
       [positions[i], positions[j]] = [positions[j], positions[i]];
     }
 
-    for (let i = 0; i < mineCount; i++) {
+    for (let i = 0; i < mineCount && i < positions.length; i++) {
       const [r, c] = positions[i];
       board[r][c] = -1;
+    }
+
+    // Se a mina caiu no primeiro clique, move para uma vaga.
+    if (safeR >= 0 && safeR < rows && safeC >= 0 && safeC < cols && board[safeR][safeC] === -1) {
+      board[safeR][safeC] = 0;
+      for (let i = 0; i < positions.length; i++) {
+        const [r, c] = positions[i];
+        if (board[r][c] !== -1 && (r !== safeR || c !== safeC)) {
+          board[r][c] = -1;
+          break;
+        }
+      }
     }
 
     // Calcular números adjacentes
@@ -603,8 +653,9 @@
       if (visited.has(key)) continue;
       visited.add(key);
 
-      if (state.revealed[cr][cc] || state.flagged[cr][cc]) continue;
       if (cr < 0 || cr >= state.rows || cc < 0 || cc >= state.cols) continue;
+      if (state.revealed[cr][cc] || state.flagged[cr][cc]) continue;
+      if (state.board[cr][cc] === -1) continue;
 
       state.revealed[cr][cc] = true;
       state.cellsRevealed++;
@@ -630,6 +681,11 @@
 
   /** Inicia/reinicia partida com a dificuldade atual. */
   function startGame(diff) {
+    stopTimer();
+    if (state.longPressTimer) clearTimeout(state.longPressTimer);
+    leftDown = false;
+    rightDown = false;
+    suppressNextContextMenu = false;
     initAudio();
     const cfg = DIFFICULTIES[diff];
     state = {
@@ -645,7 +701,6 @@
       firstClick: true,
       flagsPlaced: 0,
       cellsRevealed: 0,
-      timerInterval: null,
       seconds: 0,
       longPressTimer: null,
       longPressTriggered: false,
@@ -653,12 +708,12 @@
       touchCell: null
     };
 
-    stopTimer();
     updateMineCounter();
     updateTimer();
     faceBtn.textContent = '😊';
     overlay.classList.remove('active');
     buildGrid();
+    updateRecordDisplay();
   }
 
   /** Constrói o grid visual no DOM. */
@@ -734,8 +789,8 @@
     }
   }
 
-  /** Clique esquerdo — revelar célula. */
-  function handleReveal(r, c) {
+  /** Clique esquerdo — revelar célula. quiet: sem som. skipWin: acorde que vai estourar mina. */
+  function handleReveal(r, c, quiet, skipWin) {
     if (state.gameOver || state.flagged[r][c] || state.revealed[r][c]) return;
 
     // Primeiro clique: gerar tabuleiro com célula segura
@@ -767,8 +822,55 @@
       updateCell(r, c);
     }
 
-    sounds.reveal();
-    checkWin();
+    if (!quiet) sounds.reveal();
+    if (!skipWin) checkWin();
+  }
+
+  /**
+   * Acorde: clique do meio ou os dois botões.
+   * Em número já aberto, abre os vizinhos sem bandeira se a contagem fecha.
+   */
+  function handleChord(r, c) {
+    if (state.gameOver) return;
+    if (!state.revealed[r][c]) {
+      if (!state.flagged[r][c]) handleReveal(r, c);
+      return;
+    }
+
+    const val = state.board[r][c];
+    if (val < 0) return;
+
+    let flags = 0;
+    const toOpen = [];
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= state.rows || nc < 0 || nc >= state.cols) continue;
+        if (state.flagged[nr][nc]) flags++;
+        else if (!state.revealed[nr][nc]) toOpen.push([nr, nc]);
+      }
+    }
+
+    if (flags !== val) return;
+
+    // Mina sem bandeira perde. Abrir as seguras antes não pode dar vitória.
+    const doomed = toOpen.some(([nr, nc]) => state.board[nr][nc] === -1);
+    for (let i = 0; i < toOpen.length; i++) {
+      const nr = toOpen[i][0], nc = toOpen[i][1];
+      if (doomed && state.board[nr][nc] === -1) continue;
+      handleReveal(nr, nc, true, doomed);
+      if (state.gameOver) return;
+    }
+    if (doomed) {
+      for (let i = 0; i < toOpen.length; i++) {
+        if (state.board[toOpen[i][0]][toOpen[i][1]] === -1) {
+          handleReveal(toOpen[i][0], toOpen[i][1], true);
+          return;
+        }
+      }
+    }
+    if (toOpen.length && !state.gameOver) sounds.reveal();
   }
 
   /** Clique direito — alternar bandeira. */
@@ -790,27 +892,32 @@
     checkWin();
   }
 
-  /** Verifica condição de vitória. */
+  /** Vitória só com toda célula sem mina aberta. Mina sem bandeira não impede. */
   function checkWin() {
-    const totalSafe = state.rows * state.cols - state.mines;
-    if (state.cellsRevealed === totalSafe) {
-      state.won = true;
-      state.gameOver = true;
-      stopTimer();
-      sounds.win();
-      faceBtn.textContent = '😎';
-
-      const isRecord = saveBestTime(state.diff, state.seconds);
-      showOverlay(true, isRecord);
+    if (state.gameOver || state.firstClick) return;
+    for (let r = 0; r < state.rows; r++) {
+      for (let c = 0; c < state.cols; c++) {
+        if (state.board[r][c] !== -1 && !state.revealed[r][c]) return;
+      }
     }
+    state.won = true;
+    state.gameOver = true;
+    stopTimer();
+    sounds.win();
+    faceBtn.textContent = '😎';
+
+    const isRecord = saveBestTime(state.diff, state.seconds);
+    updateRecordDisplay();
+    showOverlay(true, isRecord);
   }
 
   // ── Timer ─────────────────────────────────────────────────────
 
   function startTimer() {
+    stopTimer();
     state.seconds = 0;
     updateTimer();
-    state.timerInterval = setInterval(() => {
+    timerId = setInterval(() => {
       state.seconds++;
       updateTimer();
       if (state.seconds >= 999) stopTimer();
@@ -818,9 +925,9 @@
   }
 
   function stopTimer() {
-    if (state.timerInterval) {
-      clearInterval(state.timerInterval);
-      state.timerInterval = null;
+    if (timerId != null) {
+      clearInterval(timerId);
+      timerId = null;
     }
   }
 
@@ -830,7 +937,8 @@
 
   function updateMineCounter() {
     const remaining = state.mines - state.flagsPlaced;
-    mineCounter.textContent = pad3(remaining);
+    mineCounter.textContent = formatMineCount(remaining);
+    mineCounter.parentElement.classList.toggle('overflag', remaining < 0);
   }
 
   // ── Overlay (vitória/derrota) ─────────────────────────────────
@@ -838,9 +946,14 @@
   function showOverlay(won, isRecord = false) {
     overlayCard.className = 'overlay-card ' + (won ? 'win' : 'lose');
     $('overlay-title').textContent = won ? '🎉 Vitória!' : '💥 Game Over';
-    $('overlay-msg').textContent = won
-      ? `Tempo: ${formatTime(state.seconds)}`
-      : 'Você pisou em uma mina!';
+    if (won) {
+      const label = DIFF_LABELS[state.diff] || state.diff;
+      const best = getBestTimes()[state.diff];
+      $('overlay-msg').textContent = 'Tempo: ' + formatTime(state.seconds) +
+        (best != null ? ' · Recorde ' + label + ': ' + formatTime(best) : '');
+    } else {
+      $('overlay-msg').textContent = 'Você pisou em uma mina!';
+    }
     $('new-record').style.display = isRecord ? 'block' : 'none';
     overlay.classList.add('active');
   }
@@ -873,6 +986,7 @@
   // Overlay buttons
   $('btn-play-again').addEventListener('click', () => startGame(state.diff));
   $('btn-to-menu').addEventListener('click', () => {
+    stopTimer();
     gameScreen.classList.remove('active');
     menuScreen.classList.add('active');
     overlay.classList.remove('active');
@@ -893,23 +1007,59 @@
     if (!cell) return;
     const r = +cell.dataset.r, c = +cell.dataset.c;
 
-    if (e.button === 0) {
-      // Esquerdo — revelar
-      handleReveal(r, c);
-    } else if (e.button === 2) {
-      // Direito — bandeira
+    if (e.button === 1) {
       e.preventDefault();
+      handleChord(r, c);
+      return;
+    }
+
+    if (e.button === 0) {
+      leftDown = true;
+      if (rightDown) {
+        suppressNextContextMenu = true;
+        handleChord(r, c);
+        return;
+      }
+      handleReveal(r, c);
+      return;
+    }
+
+    if (e.button === 2) {
+      e.preventDefault();
+      rightDown = true;
+      // mousedown já trata a bandeira; o contextmenu repetiria o toggle.
+      suppressNextContextMenu = true;
+      if (leftDown) {
+        handleChord(r, c);
+        return;
+      }
       handleFlag(r, c);
     }
+  });
+
+  document.addEventListener('mouseup', e => {
+    if (e.button === 0) leftDown = false;
+    if (e.button === 2) rightDown = false;
+  });
+
+  window.addEventListener('blur', () => {
+    leftDown = false;
+    rightDown = false;
   });
 
   // Impedir menu de contexto no grid
   gridEl.addEventListener('contextmenu', e => {
     e.preventDefault();
+    if (suppressNextContextMenu) {
+      suppressNextContextMenu = false;
+      return;
+    }
     const cell = e.target.closest('.cell');
     if (!cell) return;
     handleFlag(+cell.dataset.r, +cell.dataset.c);
   });
+
+  gridEl.addEventListener('auxclick', e => e.preventDefault());
 
   // Touch — toque curto revela, toque longo bandeira
   gridEl.addEventListener('touchstart', e => {

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relógio clássico</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 16px;
+    color: #f3e6d0;
+    font-family: Palatino, "Palatino Linotype", Georgia, serif;
+    background:
+      radial-gradient(circle at 50% 40%, #3a2a22 0%, #1a120e 55%, #070504 100%);
+  }
+  main {
+    width: min(96vw, 860px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+  }
+  .mostrador {
+    width: min(78vw, calc(100vh - 80px), 380px);
+    width: min(78vw, calc(100dvh - 80px), 380px);
+    aspect-ratio: 1;
+    filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.4));
+  }
+  svg { width: 100%; height: 100%; display: block; }
+  .aro { fill: #2a2118; }
+  .anel { fill: none; stroke: #c6a15b; stroke-width: 2; }
+  .miolo { fill: #f4ead7; }
+  .marca { stroke: #5c4a38; stroke-width: 1.2; stroke-linecap: round; }
+  .marca.forte { stroke: #24180f; stroke-width: 2.6; }
+  .num {
+    fill: #24180f;
+    font-family: Palatino, "Palatino Linotype", Georgia, serif;
+    font-size: 13px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+  .hora { stroke: #1c140e; stroke-width: 5.5; stroke-linecap: round; }
+  .minuto { stroke: #1c140e; stroke-width: 3.4; stroke-linecap: round; }
+  .segundo { stroke: #b4332a; stroke-width: 1.5; stroke-linecap: round; }
+  .eixo { fill: #b4332a; }
+  .painel {
+    width: min(92vw, 280px);
+    text-align: center;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-weight: 500;
+    font-size: 1.7rem;
+    letter-spacing: 0.08em;
+  }
+  .data {
+    margin: 0 0 18px;
+    color: #e4d2b0;
+    font-size: 1.05rem;
+  }
+  .data::first-letter { text-transform: uppercase; }
+  .digital {
+    margin: 0 0 18px;
+    font-size: clamp(2.4rem, 7vw, 3.4rem);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+    color: #fff8ea;
+    line-height: 1;
+  }
+  button {
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid #c6a15b;
+    border-radius: 8px;
+    background: transparent;
+    color: #f4ead7;
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+  button:hover { background: rgba(198, 161, 91, 0.16); }
+  button:focus-visible { outline: 2px solid #c6a15b; outline-offset: 3px; }
+  .fuso {
+    margin: 14px 0 0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    color: #cbb892;
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="mostrador">
+    <svg id="relogio" viewBox="0 0 200 200" role="img" aria-label="Relógio analógico">
+      <circle class="aro" cx="100" cy="100" r="98"></circle>
+      <circle class="miolo" cx="100" cy="100" r="86"></circle>
+      <circle class="anel" cx="100" cy="100" r="90"></circle>
+      <g id="marcas"></g>
+      <g id="numeros"></g>
+      <g id="ponteiro-hora">
+        <line class="hora" x1="100" y1="106" x2="100" y2="62"></line>
+      </g>
+      <g id="ponteiro-minuto">
+        <line class="minuto" x1="100" y1="110" x2="100" y2="40"></line>
+      </g>
+      <g id="ponteiro-segundo">
+        <line class="segundo" x1="100" y1="116" x2="100" y2="30"></line>
+      </g>
+      <circle class="eixo" cx="100" cy="100" r="3.5"></circle>
+    </svg>
+  </div>
+  <section class="painel">
+    <h1>Relógio clássico</h1>
+    <p class="data" id="data">—</p>
+    <p class="digital" id="digital">--:--:--</p>
+    <button type="button" id="formato" aria-pressed="true">Formato 24 h</button>
+    <p class="fuso" id="fuso"></p>
+  </section>
+</main>
+<script>
+(function () {
+  var SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+  var MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  var modo24 = true;
+  var ultimoSegundo = -1;
+  var svg = document.getElementById("relogio");
+  var elData = document.getElementById("data");
+  var elHora = document.getElementById("digital");
+  var elFuso = document.getElementById("fuso");
+  var elFormato = document.getElementById("formato");
+  var ponteiroHora = document.getElementById("ponteiro-hora");
+  var ponteiroMinuto = document.getElementById("ponteiro-minuto");
+  var ponteiroSegundo = document.getElementById("ponteiro-segundo");
+
+  function dois(n) {
+    return (n < 10 ? "0" : "") + n;
+  }
+
+  function girar(el, graus) {
+    el.setAttribute("transform", "rotate(" + graus + " 100 100)");
+  }
+
+  var marcas = document.getElementById("marcas");
+  var numeros = document.getElementById("numeros");
+  for (var i = 0; i < 60; i++) {
+    var ang = (i / 60) * Math.PI * 2 - Math.PI / 2;
+    var interno = i % 5 === 0 ? 72 : 80;
+    var linha = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    linha.setAttribute("class", i % 5 === 0 ? "marca forte" : "marca");
+    linha.setAttribute("x1", 100 + Math.cos(ang) * interno);
+    linha.setAttribute("y1", 100 + Math.sin(ang) * interno);
+    linha.setAttribute("x2", 100 + Math.cos(ang) * 86);
+    linha.setAttribute("y2", 100 + Math.sin(ang) * 86);
+    marcas.appendChild(linha);
+  }
+  for (var n = 1; n <= 12; n++) {
+    var a = (n / 12) * Math.PI * 2 - Math.PI / 2;
+    var texto = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    texto.setAttribute("class", "num");
+    texto.setAttribute("x", 100 + Math.cos(a) * 60);
+    texto.setAttribute("y", 100 + Math.sin(a) * 60);
+    texto.textContent = String(n);
+    numeros.appendChild(texto);
+  }
+
+  function dataPorExtenso(agora) {
+    return SEMANA[agora.getDay()] + ", " + agora.getDate() + " de " + MES[agora.getMonth()] + " de " + agora.getFullYear();
+  }
+
+  function textoHora(agora) {
+    var h = agora.getHours();
+    var m = agora.getMinutes();
+    var s = agora.getSeconds();
+    if (!modo24) {
+      var sufixo = h < 12 ? "AM" : "PM";
+      h = h % 12;
+      if (h === 0) h = 12;
+      return h + ":" + dois(m) + ":" + dois(s) + " " + sufixo;
+    }
+    return dois(h) + ":" + dois(m) + ":" + dois(s);
+  }
+
+  function textoFuso(agora) {
+    var minutos = -agora.getTimezoneOffset();
+    var sinal = minutos >= 0 ? "+" : "−";
+    var abs = Math.abs(minutos);
+    var hh = dois(Math.floor(abs / 60));
+    var mm = abs % 60;
+    var utc = "UTC" + sinal + hh + (mm ? ":" + dois(mm) : "");
+    var nome = "";
+    try {
+      nome = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (e) {
+      nome = "";
+    }
+    return (nome ? nome.replace(/_/g, " ") + " · " : "") + utc;
+  }
+
+  function quadro() {
+    var agora = new Date();
+    var ms = agora.getMilliseconds();
+    var seg = agora.getSeconds() + ms / 1000;
+    var min = agora.getMinutes() + seg / 60;
+    var hora = (agora.getHours() % 12) + min / 60;
+    girar(ponteiroHora, hora * 30);
+    girar(ponteiroMinuto, min * 6);
+    girar(ponteiroSegundo, seg * 6);
+    if (agora.getSeconds() !== ultimoSegundo) {
+      ultimoSegundo = agora.getSeconds();
+      elHora.textContent = textoHora(agora);
+      elData.textContent = dataPorExtenso(agora);
+      elFuso.textContent = textoFuso(agora);
+      svg.setAttribute("aria-label", "Agora são " + textoHora(agora));
+    }
+    requestAnimationFrame(quadro);
+  }
+
+  elFormato.addEventListener("click", function () {
+    modo24 = !modo24;
+    elFormato.textContent = modo24 ? "Formato 24 h" : "Formato 12 h";
+    elFormato.setAttribute("aria-pressed", modo24 ? "true" : "false");
+    ultimoSegundo = -1;
+  });
+
+  quadro();
+})();
+</script>
+</body>
+</html>

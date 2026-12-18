@@ -212,6 +212,58 @@
       box-shadow: 0 4px 16px rgba(243, 156, 18, 0.3);
     }
 
+    .mode-switch {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      justify-content: center;
+    }
+
+    .mode-btn {
+      padding: 10px 18px;
+      font-size: 0.95rem;
+    }
+
+    .mode-btn.active {
+      border-color: var(--accent);
+      color: var(--accent-hover);
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+
+    .mode-help {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      text-align: center;
+      line-height: 1.45;
+    }
+
+    .mode-badge {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    .mode-badge-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    .mode-hint {
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      line-height: 1.35;
+      margin-top: 4px;
+    }
+
+    .mode-hint:empty {
+      display: none;
+    }
+
     /* ============================================
        ÁREA DE BATALHA
        ============================================ */
@@ -375,6 +427,7 @@
     .choice-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+      pointer-events: none;
     }
 
     .choice-btn.selected {
@@ -463,6 +516,11 @@
         Desafie o computador no clássico jogo de escolhas!<br>
         Acumule vitórias e bata seu recorde de sequência.
       </p>
+      <div class="mode-switch" role="group" aria-label="Modo de jogo">
+        <button type="button" class="btn btn-secondary mode-btn active" data-mode="classic" aria-pressed="true">Clássico</button>
+        <button type="button" class="btn btn-secondary mode-btn" data-mode="sequence" aria-pressed="false">Sequência</button>
+      </div>
+      <p class="mode-help" id="mode-help">Clássico: o computador escolhe no escuro, com a mesma chance para cada opção.</p>
       <button class="btn btn-primary" id="btn-start">Jogar</button>
       <div class="streak-badge" id="menu-streak">
         🏆 Melhor sequência: <span id="best-streak-value">0</span>
@@ -491,6 +549,11 @@
       <div class="streak-badge">
         🔥 Sequência: <span id="current-streak">0</span>
         &nbsp;|&nbsp; 🏆 Recorde: <span id="game-best-streak">0</span>
+      </div>
+
+      <div class="mode-badge">
+        <div class="mode-badge-title" id="mode-badge">Modo Clássico: pedra, papel e tesoura com a mesma chance.</div>
+        <div class="mode-hint" id="mode-hint"></div>
       </div>
 
       <!-- Área de batalha -->
@@ -556,7 +619,11 @@
       draws: 0,
       currentStreak: 0,
       bestStreak: parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10),
-      isPlaying: false
+      isPlaying: false,
+      mode: 'classic',
+      roundToken: 0,
+      lastPlayerPick: null,
+      moveCounts: { rock: 0, paper: 0, scissors: 0 }
     };
 
     /* ============================================
@@ -582,6 +649,10 @@
     const countdownOverlay = $('#countdown-overlay');
     const countdownText = $('#countdown-text');
     const choiceBtns    = $$('.choice-btn');
+    const modeButtons   = $$('.mode-btn');
+    const modeHelp      = $('#mode-help');
+    const modeBadge     = $('#mode-badge');
+    const modeHint      = $('#mode-hint');
 
     /* ============================================
        SISTEMA DE SOM (Web Audio API)
@@ -669,13 +740,20 @@
        LÓGICA DO JOGO
        ============================================ */
     function resetScores() {
+      state.roundToken += 1;
       state.playerWins = 0;
       state.computerWins = 0;
       state.draws = 0;
       state.currentStreak = 0;
       state.isPlaying = false;
+      state.lastPlayerPick = null;
+      state.moveCounts = { rock: 0, paper: 0, scissors: 0 };
+      choiceBtns.forEach(btn => btn.classList.remove('selected'));
+      setChoicesEnabled(true);
+      countdownOverlay.classList.remove('active');
       resetBattleArea();
       hideResult();
+      if (modeHint) modeHint.textContent = '';
     }
 
     function resetBattleArea() {
@@ -690,10 +768,98 @@
       resultBanner.textContent = '';
     }
 
-    /** Escolha aleatória do computador */
-    function getComputerChoice() {
+    /** Escolha uniforme entre as três jogadas. */
+    function randomChoice() {
       const keys = Object.keys(CHOICES);
       return keys[Math.floor(Math.random() * keys.length)];
+    }
+
+    /** Jogada que vence `move` (inverso de WIN_RULES). */
+    function counterOf(move) {
+      const keys = Object.keys(WIN_RULES);
+      for (let i = 0; i < keys.length; i++) {
+        if (WIN_RULES[keys[i]] === move) return keys[i];
+      }
+      return randomChoice();
+    }
+
+    /** Favorita só com folga: pelo menos 2 usos e sem empate no topo. */
+    function favoriteMove() {
+      const names = Object.keys(state.moveCounts);
+      let top = names[0];
+      let topCount = state.moveCounts[top];
+      let tie = false;
+      for (let i = 1; i < names.length; i++) {
+        const count = state.moveCounts[names[i]];
+        if (count > topCount) {
+          top = names[i];
+          topCount = count;
+          tie = false;
+        } else if (count === topCount) {
+          tie = true;
+        }
+      }
+      if (topCount < 2 || tie) return null;
+      return top;
+    }
+
+    /**
+     * Clássico: uniforme.
+     * Sequência: repete a jogada anterior; se uma lidera, joga o que a vence.
+     * Não olha a jogada desta rodada.
+     */
+    function chooseComputer(mode) {
+      if (mode !== 'sequence') {
+        return { pick: randomChoice(), tactic: 'random', favorite: null };
+      }
+      const favorite = favoriteMove();
+      if (favorite) {
+        return { pick: counterOf(favorite), tactic: 'counter', favorite: favorite };
+      }
+      if (state.lastPlayerPick) {
+        return { pick: state.lastPlayerPick, tactic: 'copy', favorite: null };
+      }
+      return { pick: randomChoice(), tactic: 'random', favorite: null };
+    }
+
+    function recordPlayerMove(playerPick) {
+      state.moveCounts[playerPick] += 1;
+      state.lastPlayerPick = playerPick;
+    }
+
+    function renderMode() {
+      modeButtons.forEach(btn => {
+        const on = btn.dataset.mode === state.mode;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (state.mode === 'sequence') {
+        modeHelp.textContent = 'Sequência: o computador repete a sua jogada anterior. Quando uma jogada sua lidera, ele joga o que a vence.';
+        modeBadge.textContent = 'Modo Sequência: repete a sua anterior; se uma lidera, joga o que vence.';
+      } else {
+        modeHelp.textContent = 'Clássico: o computador escolhe no escuro, com a mesma chance para cada opção.';
+        modeBadge.textContent = 'Modo Clássico: pedra, papel e tesoura com a mesma chance.';
+      }
+    }
+
+    function showTactic(cpu, mode) {
+      if (mode !== 'sequence') {
+        modeHint.textContent = '';
+        return;
+      }
+      if (cpu.tactic === 'copy') {
+        modeHint.textContent = 'Nesta rodada a CPU repetiu a sua jogada anterior: ' + CHOICES[cpu.pick].label + '.';
+      } else if (cpu.tactic === 'counter') {
+        modeHint.textContent = 'Nesta rodada a CPU evitou a sua jogada mais usada (' + CHOICES[cpu.favorite].label + ') e jogou ' + CHOICES[cpu.pick].label + '.';
+      } else {
+        modeHint.textContent = 'Nesta rodada a CPU ainda não tinha histórico e escolheu no escuro.';
+      }
+    }
+
+    function setMode(mode) {
+      if (mode !== 'classic' && mode !== 'sequence') return;
+      state.mode = mode;
+      renderMode();
     }
 
     /** Determina o resultado: 'win', 'lose' ou 'draw' */
@@ -742,16 +908,20 @@
     /* ============================================
        ANIMAÇÃO DE CONTAGEM REGRESSIVA
        ============================================ */
-    function showCountdown() {
+    function showCountdown(token) {
       return new Promise((resolve) => {
         const words = ['Já!', 'Já!', 'Já!', 'Pedra...', 'Papel...', 'Tesoura!'];
         let i = 0;
         countdownOverlay.classList.add('active');
 
         function next() {
+          if (token !== state.roundToken) {
+            resolve(false);
+            return;
+          }
           if (i >= words.length) {
             countdownOverlay.classList.remove('active');
-            resolve();
+            resolve(true);
             return;
           }
           countdownText.textContent = words[i];
@@ -769,11 +939,19 @@
     /* ============================================
        RODADA DE JOGO
        ============================================ */
+    function roundStillCurrent(token) {
+      return token === state.roundToken;
+    }
+
     async function playRound(playerPick) {
       if (state.isPlaying) return;
+      if (!CHOICES[playerPick]) return;
       state.isPlaying = true;
+      const token = state.roundToken;
+      const roundMode = state.mode;
       setChoicesEnabled(false);
       hideResult();
+      modeHint.textContent = '';
 
       // Destaca a escolha do jogador
       choiceBtns.forEach(btn => {
@@ -783,9 +961,11 @@
       soundClick();
 
       // Animação de contagem
-      await showCountdown();
+      const countdownOk = await showCountdown(token);
+      if (!countdownOk || !roundStillCurrent(token)) return;
 
-      const computerPick = getComputerChoice();
+      const cpu = chooseComputer(roundMode);
+      const computerPick = cpu.pick;
 
       // Revela as escolhas
       playerChoice.textContent = CHOICES[playerPick].emoji;
@@ -795,10 +975,12 @@
 
       const result = getResult(playerPick, computerPick);
       updateScores(result);
+      recordPlayerMove(playerPick);
       updateUI();
 
       // Feedback visual e sonoro
       await new Promise(r => setTimeout(r, 400));
+      if (!roundStillCurrent(token)) return;
 
       const messages = {
         win:  `🎉 Você venceu! ${CHOICES[playerPick].label} vence ${CHOICES[computerPick].label}`,
@@ -808,6 +990,7 @@
 
       resultBanner.textContent = messages[result];
       resultBanner.className = `result-banner show ${result}`;
+      showTactic(cpu, roundMode);
 
       if (result === 'win') {
         playerChoice.classList.add('pulse-win');
@@ -821,6 +1004,7 @@
 
       // Limpa seleção e reabilita botões
       await new Promise(r => setTimeout(r, 1200));
+      if (!roundStillCurrent(token)) return;
       choiceBtns.forEach(btn => btn.classList.remove('selected'));
       state.isPlaying = false;
       setChoicesEnabled(true);
@@ -839,12 +1023,22 @@
 
     choiceBtns.forEach(btn => {
       btn.addEventListener('click', () => {
+        if (btn.disabled || state.isPlaying) return;
         playRound(btn.dataset.choice);
+      });
+    });
+
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        setMode(btn.dataset.mode);
+        initAudio();
+        soundClick();
       });
     });
 
     // Inicialização
     updateBestStreakDisplay();
+    renderMode();
   </script>
 </body>
 </html>

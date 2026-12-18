@@ -381,18 +381,29 @@
     .cell.valid::after {
       content: '';
       position: absolute;
-      inset: 35%;
+      inset: 30%;
       border-radius: 50%;
       background: var(--valid-hint);
-      opacity: 0.55;
+      opacity: 0.85;
       pointer-events: none;
       transition: opacity var(--transition), transform var(--transition);
     }
 
     .cell.valid:hover::after {
-      opacity: 0.9;
+      opacity: 1;
       transform: scale(1.15);
     }
+
+    /* Peças que seriam viradas pelo lance sob o cursor */
+    .cell.will-flip {
+      background: linear-gradient(145deg, #1c8f5e, #0f6e45);
+    }
+
+    .cell.will-flip .disc {
+      box-shadow: 0 0 0 3px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.9);
+    }
+
+    .disc.no-trans { transition: none !important; }
 
     /* Marcadores de canto (referência visual) */
     .cell.corner-ref::before {
@@ -849,6 +860,7 @@
     let aiThinking = false;
     let scores = { p1: 0, p2: 0, draw: 0 };
     let passMessageShown = false;
+    let turnToken = 0;
 
     const AI_PLAYERS = {
       pvp: [],
@@ -1023,38 +1035,30 @@
       if (r !== 0 && r !== SIZE - 1 && c !== 0 && c !== SIZE - 1) return false;
 
       const checks = [];
-
-      if (r === 0) {
-        checks.push(walkEdge(b, r, c, player, 0, -1, 0, 0));
-        checks.push(walkEdge(b, r, c, player, 0, 1, 0, SIZE - 1));
+      if (r === 0 || r === SIZE - 1) {
+        checks.push(walkEdge(b, r, c, player, 0, -1, r, 0));
+        checks.push(walkEdge(b, r, c, player, 0, 1, r, SIZE - 1));
       }
-      if (r === SIZE - 1) {
-        checks.push(walkEdge(b, r, c, player, SIZE - 1, -1, SIZE - 1, 0));
-        checks.push(walkEdge(b, r, c, player, SIZE - 1, 1, SIZE - 1, SIZE - 1));
+      if (c === 0 || c === SIZE - 1) {
+        checks.push(walkEdge(b, r, c, player, -1, 0, 0, c));
+        checks.push(walkEdge(b, r, c, player, 1, 0, SIZE - 1, c));
       }
-      if (c === 0) {
-        checks.push(walkEdge(b, r, c, player, -1, 0, 0, 0));
-        checks.push(walkEdge(b, r, c, player, 1, 0, SIZE - 1, 0));
-      }
-      if (c === SIZE - 1) {
-        checks.push(walkEdge(b, r, c, player, -1, SIZE - 1, 0, SIZE - 1));
-        checks.push(walkEdge(b, r, c, player, 1, SIZE - 1, SIZE - 1, SIZE - 1));
-      }
-
       return checks.some(Boolean);
     }
 
-    /** Percorre borda até canto verificando cadeia contínua */
-    function walkEdge(b, r, c, player, dr, fixedC, cornerR, cornerC) {
+    /** Percorre a borda até o canto. dr/dc são passos; limite evita loop se o passo for 0. */
+    function walkEdge(b, r, c, player, dr, dc, cornerR, cornerC) {
       if (b[cornerR][cornerC] !== player) return false;
+      if (dr === 0 && dc === 0) return false;
 
       let nr = r + dr;
-      const nc = fixedC >= 0 ? fixedC : c;
-
-      while (inBounds(nr, nc)) {
+      let nc = c + dc;
+      let steps = 0;
+      while (inBounds(nr, nc) && steps++ < SIZE) {
         if (b[nr][nc] !== player) return false;
         if (nr === cornerR && nc === cornerC) return true;
         nr += dr;
+        nc += dc;
       }
       return false;
     }
@@ -1089,6 +1093,8 @@
           }
 
           cell.addEventListener('click', () => handleCellClick(r, c));
+          cell.addEventListener('pointerenter', () => showFlipPreview(r, c));
+          cell.addEventListener('pointerleave', clearFlipPreview);
           boardGrid.appendChild(cell);
         }
       }
@@ -1113,8 +1119,8 @@
       return wrap;
     }
 
-    /** Renderiza tabuleiro completo */
-    function renderBoard(highlightValid = true) {
+    /** Renderiza tabuleiro completo. countNow=false deixa o placar para a animação. */
+    function renderBoard(highlightValid = true, countNow = true) {
       const validMoves = highlightValid && !gameOver && !isAnimating && !aiThinking
         ? getValidMoves(board, currentPlayer)
         : [];
@@ -1130,21 +1136,38 @@
 
         const isValid = validMoves.some(([vr, vc]) => vr === r && vc === c);
         cell.classList.toggle('valid', isValid && isHumanTurn);
+        cell.classList.remove('will-flip');
+        cell.title = isValid && isHumanTurn ? 'Lance legal' : '';
 
-        const existing = cell.querySelector('.disc-wrap');
-        if (existing) existing.remove();
+        cell.querySelectorAll('.disc-wrap').forEach(node => node.remove());
 
         if (val !== EMPTY) {
           cell.appendChild(createDiscElement(val));
         }
       });
 
-      updatePieceCounter();
+      if (countNow) updatePieceCounter();
+    }
+
+    function clearFlipPreview() {
+      boardGrid.querySelectorAll('.cell.will-flip').forEach(el => el.classList.remove('will-flip'));
+    }
+
+    /** Destaca, antes do clique, as peças que o lance viraria. */
+    function showFlipPreview(r, c) {
+      clearFlipPreview();
+      if (gameOver || isAnimating || aiThinking) return;
+      if (AI_PLAYERS[gameMode].includes(currentPlayer)) return;
+      const flips = getFlipsForMove(board, r, c, currentPlayer);
+      for (const [fr, fc] of flips) {
+        const cell = boardGrid.querySelector(`[data-row="${fr}"][data-col="${fc}"]`);
+        if (cell) cell.classList.add('will-flip');
+      }
     }
 
     /** Atualiza contador de peças no tabuleiro */
-    function updatePieceCounter() {
-      const { p1, p2 } = countPieces();
+    function updatePieceCounter(override) {
+      const { p1, p2 } = override || countPieces();
       document.getElementById('countP1').textContent = p1;
       document.getElementById('countP2').textContent = p2;
 
@@ -1154,17 +1177,26 @@
       c2.classList.toggle('leading', p2 > p1);
     }
 
-    /** Anima colocação de nova peça */
+    /** Anima colocação de nova peça (sem empilhar um segundo disco) */
     function animatePlace(r, c, player) {
       return new Promise(resolve => {
         const cell = boardGrid.querySelector(`[data-row="${r}"][data-col="${c}"]`);
-        const wrap = createDiscElement(player, 'placed');
-        const disc = wrap.querySelector('.disc');
+        if (!cell) { resolve(); return; }
+        let disc = cell.querySelector('.disc');
+        if (!disc) {
+          const wrap = createDiscElement(player, 'placed');
+          cell.appendChild(wrap);
+          disc = wrap.querySelector('.disc');
+        } else {
+          disc.classList.add('placed');
+        }
         disc.style.setProperty('--start-rot', player === P1 ? '0deg' : '180deg');
         disc.style.setProperty('--end-rot', player === P1 ? '0deg' : '180deg');
-        cell.appendChild(wrap);
 
+        let settled = false;
         const finish = () => {
+          if (settled) return;
+          settled = true;
           disc.classList.remove('placed');
           resolve();
         };
@@ -1174,20 +1206,28 @@
     }
 
     /** Anima flip de peças capturadas em sequência */
-    async function animateFlips(flippedCells, player) {
+    async function animateFlips(flippedCells, player, onFlip) {
       const stagger = 45;
       const promises = flippedCells.map(([r, c], i) => new Promise(resolve => {
         setTimeout(() => {
           const cell = boardGrid.querySelector(`[data-row="${r}"][data-col="${c}"]`);
           const disc = cell?.querySelector('.disc');
-          if (!disc) { resolve(); return; }
+          if (!disc) {
+            if (onFlip) onFlip();
+            resolve();
+            return;
+          }
 
           disc.classList.add('flipping');
           disc.classList.remove('p1', 'p2');
           disc.classList.add(`p${player}`);
 
+          let settled = false;
           const done = () => {
+            if (settled) return;
+            settled = true;
             disc.classList.remove('flipping');
+            if (onFlip) onFlip();
             resolve();
           };
           disc.addEventListener('transitionend', done, { once: true });
@@ -1294,15 +1334,20 @@
      * Minimax com poda alfa-beta para Reversi.
      * Suporta pass (quando não há jogadas válidas).
      */
-    function minimax(b, depth, alpha, beta, maximizing, aiPlayer) {
+    function minimax(b, depth, alpha, beta, maximizing, aiPlayer, deadline) {
+      if (deadline && Date.now() >= deadline) {
+        return { score: 0, move: null, timedOut: true };
+      }
+
       const opponent = aiPlayer === P1 ? P2 : P1;
       const player = maximizing ? aiPlayer : opponent;
       const valid = getValidMoves(b, player);
 
-      // Sem jogadas: passa a vez ou termina
+      // Sem jogadas: passa a vez para o OUTRO jogador, ou termina se os dois passam.
+      // (Não usar `opponent` aqui: quando maximizing é false, ele é o próprio player.)
       if (valid.length === 0) {
-        const oppValid = getValidMoves(b, opponent);
-        if (oppValid.length === 0) {
+        const other = player === P1 ? P2 : P1;
+        if (getValidMoves(b, other).length === 0) {
           const { p1, p2 } = countPieces(b);
           const aiCount = aiPlayer === P1 ? p1 : p2;
           const oppCount  = aiPlayer === P1 ? p2 : p1;
@@ -1310,11 +1355,11 @@
           if (aiCount < oppCount) return { score: SCORE_LOSE - depth, move: null };
           return { score: 0, move: null };
         }
-        return minimax(b, depth, alpha, beta, !maximizing, aiPlayer);
+        return minimax(b, depth, alpha, beta, !maximizing, aiPlayer, deadline);
       }
 
       if (depth === 0) {
-        return { score: evaluateBoard(b, aiPlayer), move: valid[0] };
+        return { score: evaluateBoard(b, aiPlayer), move: null };
       }
 
       let bestMove = valid[0];
@@ -1323,9 +1368,13 @@
       if (maximizing) {
         let bestScore = -Infinity;
         for (const [r, c] of ordered) {
+          if (deadline && Date.now() >= deadline) {
+            return { score: bestScore, move: bestMove, timedOut: true };
+          }
           const copy = b.map(row => [...row]);
           applyMove(copy, r, c, player);
-          const result = minimax(copy, depth - 1, alpha, beta, false, aiPlayer);
+          const result = minimax(copy, depth - 1, alpha, beta, false, aiPlayer, deadline);
+          if (result.timedOut) return { score: bestScore, move: bestMove, timedOut: true };
 
           if (result.score > bestScore) {
             bestScore = result.score;
@@ -1339,9 +1388,13 @@
 
       let bestScore = Infinity;
       for (const [r, c] of ordered) {
+        if (deadline && Date.now() >= deadline) {
+          return { score: bestScore, move: bestMove, timedOut: true };
+        }
         const copy = b.map(row => [...row]);
         applyMove(copy, r, c, player);
-        const result = minimax(copy, depth - 1, alpha, beta, true, aiPlayer);
+        const result = minimax(copy, depth - 1, alpha, beta, true, aiPlayer, deadline);
+        if (result.timedOut) return { score: bestScore, move: bestMove, timedOut: true };
 
         if (result.score < bestScore) {
           bestScore = result.score;
@@ -1410,11 +1463,18 @@
       return new Promise(r => setTimeout(r, ms));
     }
 
+    async function pauseThought(ms, token) {
+      await delay(ms);
+      return token === turnToken;
+    }
+
     /** Processo de raciocínio visível do Agente Grok */
     async function grokThink(aiPlayer) {
+      const token = turnToken;
       aiThinking = true;
       const agentName = aiPlayer === P1 ? PLAYER_NAMES[gameMode].p1 : PLAYER_NAMES[gameMode].p2;
       const opponent  = aiPlayer === P1 ? P2 : P1;
+      const abort = () => valid[0] || [0, 0];
 
       grokAgentName.textContent = agentName;
       thinkingStatus.textContent = 'Pensando...';
@@ -1422,20 +1482,21 @@
       clearThoughts();
 
       const valid = getValidMoves(board, aiPlayer);
-      const depth = gameMode === 'gvg' ? 4 : 5;
+      const maxDepth = gameMode === 'gvg' ? 5 : 6;
+      const timeBudget = gameMode === 'gvg' ? 80 : 140;
 
       // Passo 1: Análise do tabuleiro
       addThought('scan', '🔍 Analisando tabuleiro',
         `Examinando tabuleiro ${SIZE}×${SIZE}. ${valid.length} jogada(s) legal(is): ` +
         valid.map(([r,c]) => coordLabel(r,c)).join(', ') + '.');
-      await delay(600);
+      if (!await pauseThought(600, token)) return abort();
 
       // Passo 2: Contagem de peças
       const { p1, p2 } = countPieces();
       addThought('scan', '📊 Estado atual',
         `Pretas: ${p1} · Brancas: ${p2}. ` +
         `Jogando como <strong>${agentName}</strong>.`);
-      await delay(500);
+      if (!await pauseThought(500, token)) return abort();
 
       // Passo 3: Cantos
       const cornerStatus = CORNERS.map(([r, c]) => {
@@ -1448,7 +1509,7 @@
 
       addThought('strategy', '🏰 Análise de cantos',
         `Cantos são a chave do Reversi — peças estáveis para sempre.<br>${cornerStatus}`);
-      await delay(700);
+      if (!await pauseThought(700, token)) return abort();
 
       // Passo 4: Estabilidade
       const myStable = countStableDiscs(board, aiPlayer);
@@ -1459,7 +1520,7 @@
         (myStable > oppStable
           ? 'Vantagem estrutural — peças difíceis de reverter.'
           : 'Preciso construir cadeias nas bordas rumo aos cantos.'));
-      await delay(600);
+      if (!await pauseThought(600, token)) return abort();
 
       // Passo 5: Mobilidade
       const myMobility = valid.length;
@@ -1472,7 +1533,7 @@
           : myMobility < oppMobility
             ? 'Mobilidade reduzida — devo evitar jogadas que ampliem opções do rival.'
             : 'Mobilidade equilibrada.'));
-      await delay(650);
+      if (!await pauseThought(650, token)) return abort();
 
       // Passo 6: Ameaças e oportunidades
       const { threats, opportunities } = detectThreats(board, aiPlayer);
@@ -1481,7 +1542,7 @@
         addThought('attack', '🎯 Oportunidade de canto!',
           `Posso ocupar canto em: <strong>${opportunities.map(([r,c]) => coordLabel(r,c)).join(', ')}</strong>! ` +
           `Prioridade máxima — peça permanente.`);
-        await delay(700);
+        if (!await pauseThought(700, token)) return abort();
       }
 
       if (threats.length > 0) {
@@ -1489,11 +1550,11 @@
         addThought('threat', '⚠️ Ameaças detectadas',
           `Jogada(s) arriscada(s): <strong>${uniqueThreats.join(', ')}</strong> ` +
           `podem dar canto ao oponente. Evitar!`);
-        await delay(700);
+        if (!await pauseThought(700, token)) return abort();
       } else if (opportunities.length === 0) {
         addThought('threat', '✅ Sem ameaças de canto',
           'Nenhuma jogada imediata entrega canto ao rival. Posso avançar com segurança relativa.');
-        await delay(450);
+        if (!await pauseThought(450, token)) return abort();
       }
 
       // Passo 7: Avaliação de jogadas
@@ -1505,21 +1566,31 @@
           `(${m.flips} captura${m.flips !== 1 ? 's' : ''})`
         ).join('<br>') +
         (rankings.length > 3 ? `<br><em>...e mais ${rankings.length - 3} opção(ões)</em>` : ''));
-      await delay(650);
+      if (!await pauseThought(650, token)) return abort();
 
-      // Passo 8: Minimax
+      // Passo 8: Minimax com aprofundamento e teto de tempo (não usa o 1-ply no lugar da busca)
       addThought('strategy', '🧠 Estratégia',
-        `Executando minimax (profundidade ${depth}) com poda alfa-beta, ` +
+        `Executando minimax (até profundidade ${maxDepth}, teto ${timeBudget} ms) com poda alfa-beta, ` +
         `ponderando cantos, bordas, estabilidade e mobilidade...`);
-      await delay(800);
+      if (!await pauseThought(800, token)) return abort();
 
-      const maximizing = currentPlayer === aiPlayer;
-      const { score, move } = minimax(
-        board.map(row => [...row]),
-        depth, -Infinity, Infinity, maximizing, aiPlayer
-      );
+      const snapshot = board.map(row => [...row]);
+      const deadline = Date.now() + timeBudget;
+      let bestMove = rankings[0] ? [rankings[0].r, rankings[0].c] : valid[0];
+      let score = rankings[0] ? rankings[0].score : 0;
+      let reached = 0;
+      for (let d = 1; d <= maxDepth; d++) {
+        if (Date.now() >= deadline) break;
+        const result = minimax(snapshot, d, -Infinity, Infinity, true, aiPlayer, deadline);
+        if (!result || result.timedOut || !result.move) break;
+        const [mr, mc] = result.move;
+        if (!isValidMove(board, mr, mc, aiPlayer)) break;
+        bestMove = [mr, mc];
+        score = result.score;
+        reached = d;
+      }
 
-      const [bestR, bestC] = move || rankings[0] ? [rankings[0].r, rankings[0].c] : valid[0];
+      const [bestR, bestC] = bestMove;
       const flips = getFlipsForMove(board, bestR, bestC, aiPlayer).length;
 
       let reason = '';
@@ -1532,16 +1603,20 @@
       } else if (flips <= 2) {
         reason = 'Jogada quiet — poucas capturas, mantém mobilidade baixa do rival.';
       } else {
-        reason = `Melhor score heurístico (${Math.round(score)}) com ${flips} captura(s).`;
+        reason = `Melhor score da busca (${Math.round(score)}, profundidade ${reached}) com ${flips} captura(s).`;
       }
 
+      if (token !== turnToken) return abort();
       addThought('decision', '✅ Decisão final',
-        `Jogar em <strong>${coordLabel(bestR, bestC)}</strong>. ${reason}`);
-      await delay(500);
+        `Jogar em <strong>${coordLabel(bestR, bestC)}</strong>. ${reason}` +
+        (reached ? ` Busca completa até profundidade ${reached}.` : ' Tempo esgotado — uso a melhor avaliação direta.'));
+      if (!await pauseThought(500, token)) return abort();
 
-      thinkingStatus.textContent = 'Jogou!';
-      thinkingStatus.classList.remove('active');
-      aiThinking = false;
+      if (token === turnToken) {
+        thinkingStatus.textContent = 'Jogou!';
+        thinkingStatus.classList.remove('active');
+        aiThinking = false;
+      }
 
       return [bestR, bestC];
     }
@@ -1577,29 +1652,59 @@
 
     /** Executa jogada com animações de colocação e flip */
     async function playMove(r, c, player) {
+      const token = turnToken;
       isAnimating = true;
       passMessageShown = false;
+      clearFlipPreview();
 
       const flips = getFlipsForMove(board, r, c, player);
       if (flips.length === 0) { isAnimating = false; return; }
 
+      const before = countPieces();
       applyMove(board, r, c, player);
 
-      renderBoard(false);
+      // Desenha o tabuleiro final e devolve a cor antiga nas capturas,
+      // senão a transição não roda (a peça já nasceria virada).
+      renderBoard(false, false);
+      const oldPlayer = player === P1 ? P2 : P1;
+      for (const [fr, fc] of flips) {
+        const disc = boardGrid.querySelector(`[data-row="${fr}"][data-col="${fc}"] .disc`);
+        if (!disc) continue;
+        disc.classList.add('no-trans');
+        disc.classList.remove('p1', 'p2');
+        disc.classList.add(`p${oldPlayer}`);
+      }
+      void boardGrid.offsetWidth;
+      for (const [fr, fc] of flips) {
+        const disc = boardGrid.querySelector(`[data-row="${fr}"][data-col="${fc}"] .disc`);
+        if (disc) disc.classList.remove('no-trans');
+      }
+
+      let shownP1 = before.p1 + (player === P1 ? 1 : 0);
+      let shownP2 = before.p2 + (player === P2 ? 1 : 0);
+      updatePieceCounter({ p1: shownP1, p2: shownP2 });
+
       await animatePlace(r, c, player);
-      await animateFlips(flips, player);
+      if (token !== turnToken) return;
+      await animateFlips(flips, player, () => {
+        if (player === P1) { shownP1++; shownP2--; }
+        else { shownP2++; shownP1--; }
+        updatePieceCounter({ p1: shownP1, p2: shownP2 });
+      });
+      if (token !== turnToken) return;
 
       isAnimating = false;
+      updatePieceCounter();
       await advanceTurn(player);
     }
 
-    /** Avança turno ou detecta fim de jogo */
+    /** Avança turno ou detecta fim de jogo — só termina se NENHUM lado tem lance */
     async function advanceTurn(lastPlayer) {
+      const token = turnToken;
       currentPlayer = lastPlayer === P1 ? P2 : P1;
 
       const valid = getValidMoves(board, currentPlayer);
 
-      // Oponente não tem jogadas — passa ou termina
       if (valid.length === 0) {
         const otherValid = getValidMoves(board, lastPlayer);
         if (otherValid.length === 0) {
@@ -1611,9 +1716,11 @@
 
         updateTurnIndicator(true);
         await delay(1200);
+        if (token !== turnToken) return;
         currentPlayer = lastPlayer;
       }
 
+      if (token !== turnToken) return;
       updateTurnIndicator();
       renderBoard();
 
@@ -1623,24 +1730,33 @@
     }
 
     async function runAITurn() {
+      const token = turnToken;
       if (gameOver) return;
 
-      const valid = getValidMoves(board, currentPlayer);
+      const player = currentPlayer;
+      const valid = getValidMoves(board, player);
       if (valid.length === 0) {
-        await advanceTurn(currentPlayer === P1 ? P2 : P1);
+        await advanceTurn(player === P1 ? P2 : P1);
         return;
       }
 
       updateTurnIndicator();
-      const [r, c] = await grokThink(currentPlayer);
+      const picked = await grokThink(player);
+      if (token !== turnToken || gameOver || currentPlayer !== player) return;
 
-      if (!isValidMove(board, r, c, currentPlayer)) {
-        const fallback = valid[0];
-        if (fallback) await playMove(fallback[0], fallback[1], currentPlayer);
-        return;
+      let r = picked[0];
+      let c = picked[1];
+      if (!isValidMove(board, r, c, player)) {
+        const fresh = getValidMoves(board, player);
+        if (!fresh.length) {
+          await advanceTurn(player === P1 ? P2 : P1);
+          return;
+        }
+        r = fresh[0][0];
+        c = fresh[0][1];
       }
 
-      await playMove(r, c, currentPlayer);
+      await playMove(r, c, player);
     }
 
     /** Determina vencedor pelo número de peças */
@@ -1689,6 +1805,8 @@
     }
 
     function startGame(mode) {
+      turnToken++;
+      const myToken = turnToken;
       gameMode = mode;
       board = createInitialBoard();
       currentPlayer = P1;
@@ -1724,7 +1842,7 @@
       }
 
       if (mode === 'gvg') {
-        setTimeout(() => runAITurn(), 800);
+        setTimeout(() => { if (myToken === turnToken) runAITurn(); }, 800);
       }
     }
 
@@ -1741,6 +1859,9 @@
     });
 
     document.getElementById('btnBack').addEventListener('click', () => {
+      turnToken++;
+      aiThinking = false;
+      isAnimating = false;
       gameScreen.classList.remove('active');
       menuScreen.classList.add('active');
       gameOverlay.classList.remove('visible');
@@ -1748,6 +1869,9 @@
 
     document.getElementById('btnRematch').addEventListener('click', rematch);
     document.getElementById('btnMenu').addEventListener('click', () => {
+      turnToken++;
+      aiThinking = false;
+      isAnimating = false;
       gameOverlay.classList.remove('visible');
       gameScreen.classList.remove('active');
       menuScreen.classList.add('active');

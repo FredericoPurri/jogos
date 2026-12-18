@@ -109,6 +109,11 @@
       background: #303050;
     }
 
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
     .menu-instructions {
       margin-top: 40px;
       padding: 20px;
@@ -215,6 +220,7 @@
       box-shadow: var(--shadow);
       border: 1px solid rgba(255, 255, 255, 0.05);
       user-select: none;
+      touch-action: none;
     }
 
     /* Background cells (empty slots) */
@@ -295,6 +301,22 @@
     .tile-1024 { background: #edc53f; color: #f9f6f2; font-size: 1.4rem; box-shadow: 0 0 28px rgba(237,197,63,0.5); }
     .tile-2048 { background: #edc22e; color: #f9f6f2; font-size: 1.4rem; box-shadow: 0 0 32px rgba(237,194,46,0.6); }
     .tile-super { background: #3c3a32; color: #f9f6f2; font-size: 1.2rem; box-shadow: 0 0 20px rgba(255,255,255,0.15); }
+
+    .tile-ghost {
+      opacity: 0.38;
+      z-index: 3;
+      pointer-events: none;
+      transition: none;
+      transform: scale(0.86);
+      box-shadow: none;
+    }
+
+    .tile-ghost-merge {
+      opacity: 0.92;
+      transform: scale(1);
+      outline: 2px dashed rgba(253, 203, 110, 0.95);
+      outline-offset: -3px;
+    }
 
     /* Overlay (win / game over) */
     .overlay {
@@ -410,6 +432,7 @@
       Use as <strong>setas do teclado</strong> ou <strong>deslize</strong> no ecrã para mover os blocos.
       Quando dois blocos com o mesmo número se tocam, fundem-se num só!
       Crie o bloco <strong>2048</strong> para vencer.
+      <strong>Desfazer</strong> volta um lance. Ao deslizar, a peça fantasma mostra o merge antes de soltar.
     </div>
   </div>
 
@@ -434,6 +457,7 @@
 
     <div class="controls-bar">
       <button class="btn btn-secondary" id="btn-new-game">Novo Jogo</button>
+      <button class="btn btn-secondary" id="btn-undo" disabled>Desfazer</button>
       <button class="btn btn-secondary" id="btn-menu">Menu</button>
     </div>
 
@@ -460,7 +484,7 @@
       </div>
     </div>
 
-    <p class="mobile-hint">Deslize ou use as setas ↑ ↓ ← →</p>
+    <p class="mobile-hint">Deslize para ver o merge fantasma, ou use as setas ↑ ↓ ← → · Desfazer volta 1 lance</p>
   </div>
 
   <script>
@@ -484,6 +508,10 @@
     let keepPlaying = false;
     let isGameOver = false;
     let isAnimating = false;
+    let actionId = 0;
+    let undoSnap = null;
+    let keyState = null;
+    let inputGen = 0;
 
     /* ----- Elementos DOM ----- */
     const menuScreen    = document.getElementById('menu-screen');
@@ -538,13 +566,14 @@
         gridBg.appendChild(cell);
       }
 
-      // Carregar recorde do localStorage
-      bestScore = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+      // Carregar recorde do localStorage (mesma chave)
+      bestScore = readBest();
       bestScoreEl.textContent = bestScore;
 
       // Event listeners — menu
       document.getElementById('btn-start').addEventListener('click', () => { initAudio(); startGame(); });
       document.getElementById('btn-new-game').addEventListener('click', () => startGame());
+      document.getElementById('btn-undo').addEventListener('click', undo);
       document.getElementById('btn-menu').addEventListener('click', showMenu);
       document.getElementById('btn-continue').addEventListener('click', () => { keepPlaying = true; overlayWin.classList.remove('active'); });
       document.getElementById('btn-win-new').addEventListener('click', startGame);
@@ -553,12 +582,16 @@
 
       // Teclado
       document.addEventListener('keydown', handleKey);
+      document.addEventListener('keyup', handleKeyUp);
+      window.addEventListener('blur', cancelKeyPreview);
 
       // Touch / swipe
       setupSwipe();
+      updateUndoButton();
     }
 
     function showMenu() {
+      cancelKeyPreview();
       gameScreen.classList.remove('active');
       menuScreen.classList.remove('hidden');
       overlayWin.classList.remove('active');
@@ -566,11 +599,16 @@
     }
 
     function startGame() {
+      actionId++;
+      cancelKeyPreview();
+      undoSnap = null;
       initAudio();
       menuScreen.classList.add('hidden');
       gameScreen.classList.add('active');
       overlayWin.classList.remove('active');
       overlayGO.classList.remove('active');
+      const goText = overlayGO.querySelector('p');
+      if (goText) goText.textContent = 'Sem movimentos possíveis.';
 
       // Reset estado
       grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
@@ -588,6 +626,7 @@
       addRandomTile();
       addRandomTile();
       renderTiles();
+      updateUndoButton();
     }
 
     /* ============================================================
@@ -677,8 +716,23 @@
       if (score > bestScore) {
         bestScore = score;
         bestScoreEl.textContent = bestScore;
-        localStorage.setItem(STORAGE_KEY, bestScore);
+        writeBest(bestScore);
       }
+    }
+
+    function readBest() {
+      try {
+        const n = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+      } catch (err) {
+        return 0;
+      }
+    }
+
+    function writeBest(n) {
+      try {
+        localStorage.setItem(STORAGE_KEY, String(n));
+      } catch (err) {}
     }
 
     /* ============================================================
@@ -730,7 +784,19 @@
      */
     function move(direction) {
       if (isAnimating || isGameOver) return false;
-      if (hasWon && !keepPlaying) return false;
+      if (hasWon && !keepPlaying) {
+        keepPlaying = true;
+        overlayWin.classList.remove('active');
+      }
+
+      const snap = {
+        board: grid.map(row => row.map(cell => (cell ? cell.value : 0))),
+        score,
+        bestScore,
+        hasWon,
+        keepPlaying,
+        isGameOver
+      };
 
       let moved = false;
       let totalScoreGain = 0;
@@ -797,29 +863,33 @@
 
       if (!moved) return false;
 
+      undoSnap = snap;
+      updateUndoButton();
+
       // Aplicar nova grelha
       grid = newGrid;
       tiles = newTiles;
 
-      // Animar movimento
+      // actionId invalida este callback se Novo Jogo ou Desfazer ocorrerem antes.
+      const action = actionId;
       isAnimating = true;
+      clearGhosts();
       animateMove(() => {
-        // Remover tiles fundidos do array
+        if (action !== actionId) return;
+
         tiles = tiles.filter(t => !tilesToRemove.includes(t.id));
-        renderTiles();
 
         updateScore(score + totalScoreGain);
 
         if (hasMerge) soundMerge();
         else soundMove();
 
-        // Spawn novo bloco
         addRandomTile();
         renderTiles();
 
         isAnimating = false;
+        updateUndoButton();
 
-        // Verificar vitória
         if (!hasWon && !keepPlaying) {
           for (const t of tiles) {
             if (t.value >= WIN_VALUE) {
@@ -831,15 +901,22 @@
           }
         }
 
-        // Verificar game over
+        if (action !== actionId) return;
+
         if (!canMove()) {
           isGameOver = true;
           soundGameOver();
+          const goText = overlayGO.querySelector('p');
+          if (goText) {
+            goText.textContent = hasWon
+              ? 'Você fez o 2048, mas não há mais lances.'
+              : 'Sem movimentos possíveis.';
+          }
+          overlayWin.classList.remove('active');
           overlayGO.classList.add('active');
         }
       });
 
-      // Renderizar posições intermediárias (animação CSS)
       renderTiles();
       return true;
     }
@@ -883,24 +960,192 @@
       return false;
     }
 
+    function updateUndoButton() {
+      const btn = document.getElementById('btn-undo');
+      if (btn) btn.disabled = !undoSnap;
+    }
+
+    function loadBoard(board) {
+      grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+      tiles = [];
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (!board[r][c]) continue;
+          const tile = createTile(board[r][c], r, c);
+          tile.isNew = false;
+        }
+      }
+    }
+
+    function undo() {
+      if (!undoSnap || !gameScreen.classList.contains('active')) return;
+      actionId++;
+      cancelKeyPreview();
+      isAnimating = false;
+
+      const snap = undoSnap;
+      undoSnap = null;
+
+      score = snap.score;
+      if (bestScore !== snap.bestScore) {
+        bestScore = snap.bestScore;
+        writeBest(bestScore);
+      }
+      scoreEl.textContent = score;
+      bestScoreEl.textContent = bestScore;
+
+      hasWon = snap.hasWon;
+      keepPlaying = snap.keepPlaying;
+      isGameOver = snap.isGameOver;
+
+      loadBoard(snap.board);
+      renderTiles();
+
+      if (hasWon && !keepPlaying) overlayWin.classList.add('active');
+      else overlayWin.classList.remove('active');
+
+      if (isGameOver) overlayGO.classList.add('active');
+      else overlayGO.classList.remove('active');
+
+      updateUndoButton();
+    }
+
+    /** Projeção pura do lance — não mexe no tabuleiro. Mesma regra de processLine. */
+    function projectMove(direction) {
+      const src = grid.map(row => row.map(cell => (cell ? cell.value : 0)));
+      let moved = false;
+      const ghosts = [];
+      const ranges = buildRanges(direction);
+
+      for (const range of ranges) {
+        const vals = [];
+        for (let i = 0; i < SIZE; i++) {
+          const r = range.fixed === 'row' ? range.index : (direction === 'down' ? SIZE - 1 - i : i);
+          const c = range.fixed === 'col' ? range.index : (direction === 'right' ? SIZE - 1 - i : i);
+          vals.push(src[r][c]);
+        }
+
+        const nonEmpty = vals.filter(v => v);
+        const result = [];
+        const mergedIdx = new Set();
+        let i = 0;
+        while (i < nonEmpty.length) {
+          if (i + 1 < nonEmpty.length && nonEmpty[i] === nonEmpty[i + 1]) {
+            mergedIdx.add(result.length);
+            result.push(nonEmpty[i] * 2);
+            i += 2;
+          } else {
+            result.push(nonEmpty[i]);
+            i += 1;
+          }
+        }
+        while (result.length < SIZE) result.push(0);
+
+        for (let k = 0; k < SIZE; k++) {
+          const r = range.fixed === 'row' ? range.index : (direction === 'down' ? SIZE - 1 - k : k);
+          const c = range.fixed === 'col' ? range.index : (direction === 'right' ? SIZE - 1 - k : k);
+          if (result[k] !== vals[k]) moved = true;
+          if (!result[k]) continue;
+          if (mergedIdx.has(k) || result[k] !== vals[k]) {
+            ghosts.push({ row: r, col: c, value: result[k], merged: mergedIdx.has(k) });
+          }
+        }
+      }
+
+      return { moved, ghosts };
+    }
+
+    function clearGhosts() {
+      if (!tileContainer) return;
+      tileContainer.querySelectorAll('.tile-ghost').forEach(el => el.remove());
+    }
+
+    function showGhosts(direction) {
+      clearGhosts();
+      if (isAnimating || isGameOver) return;
+      if (!gameScreen.classList.contains('active')) return;
+      const { moved, ghosts } = projectMove(direction);
+      if (!moved) return;
+      for (const g of ghosts) {
+        const el = document.createElement('div');
+        el.className = `tile tile-ghost ${tileClass(g.value)}` + (g.merged ? ' tile-ghost-merge' : '');
+        el.textContent = g.value;
+        const pos = tilePosition(g.row, g.col);
+        el.style.top = pos.top + 'px';
+        el.style.left = pos.left + 'px';
+        tileContainer.appendChild(el);
+      }
+    }
+
+    function cancelKeyPreview() {
+      inputGen++;
+      keyState = null;
+      clearGhosts();
+    }
+
     /* ============================================================
        INPUT — teclado
+       Soltar confirma o lance; segurar mostra a prévia e depois repete.
        ============================================================ */
+    function keyDir(key) {
+      return {
+        ArrowUp: 'up',
+        ArrowDown: 'down',
+        ArrowLeft: 'left',
+        ArrowRight: 'right'
+      }[key] || null;
+    }
+
     function handleKey(e) {
       if (!gameScreen.classList.contains('active')) return;
 
-      const map = {
-        ArrowUp:    'up',
-        ArrowDown:  'down',
-        ArrowLeft:  'left',
-        ArrowRight: 'right'
-      };
-
-      if (map[e.key]) {
+      if (e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z'))) {
         e.preventDefault();
-        initAudio();
-        move(map[e.key]);
+        undo();
+        return;
       }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const dir = keyDir(e.key);
+      if (!dir) return;
+      e.preventDefault();
+      initAudio();
+
+      if (e.repeat) {
+        if (keyState && keyState.committed && keyState.dir === dir) move(dir);
+        return;
+      }
+
+      if (keyState && !keyState.committed && keyState.dir === dir) return;
+      if (keyState && !keyState.committed) keyState.committed = true;
+
+      inputGen++;
+      const gen = inputGen;
+      keyState = { dir, committed: false };
+      showGhosts(dir);
+      const stamp = keyState;
+      setTimeout(() => {
+        if (gen !== inputGen || keyState !== stamp || stamp.committed) return;
+        stamp.committed = true;
+        clearGhosts();
+        move(stamp.dir);
+      }, 160);
+    }
+
+    function handleKeyUp(e) {
+      const dir = keyDir(e.key);
+      if (!dir || !keyState || keyState.dir !== dir) return;
+      const stamp = keyState;
+      keyState = null;
+      if (stamp.committed) {
+        clearGhosts();
+        return;
+      }
+      stamp.committed = true;
+      clearGhosts();
+      if (!gameScreen.classList.contains('active')) return;
+      move(stamp.dir);
     }
 
     /* ============================================================
@@ -908,40 +1153,70 @@
        ============================================================ */
     function setupSwipe() {
       const container = document.getElementById('grid-container');
-      let startX, startY, startTime;
+      let gesture = null;
+
+      function touchById(list, id) {
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].identifier === id) return list[i];
+        }
+        return null;
+      }
 
       container.addEventListener('touchstart', (e) => {
-        const touch = e.touches[0];
-        startX = touch.clientX;
-        startY = touch.clientY;
-        startTime = Date.now();
+        if (e.target.closest('button')) return;
+        if (gesture) return;
+        const t = e.changedTouches[0];
+        gesture = { id: t.identifier, x: t.clientX, y: t.clientY, time: Date.now(), dir: null };
       }, { passive: true });
 
-      container.addEventListener('touchend', (e) => {
-        if (!gameScreen.classList.contains('active')) return;
-
-        const touch = e.changedTouches[0];
-        const dx = touch.clientX - startX;
-        const dy = touch.clientY - startY;
-        const elapsed = Date.now() - startTime;
-
-        // Ignorar toques muito longos ou curtos demais
-        if (elapsed > 500) return;
-
+      container.addEventListener('touchmove', (e) => {
+        if (!gesture) return;
+        const t = touchById(e.changedTouches, gesture.id) || touchById(e.touches, gesture.id);
+        if (!t) return;
+        const dx = t.clientX - gesture.x;
+        const dy = t.clientY - gesture.y;
         const absDx = Math.abs(dx);
         const absDy = Math.abs(dy);
+        if (Math.max(absDx, absDy) < 16) {
+          gesture.dir = null;
+          clearGhosts();
+          return;
+        }
+        const dir = absDx > absDy ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        if (dir !== gesture.dir) {
+          gesture.dir = dir;
+          showGhosts(dir);
+        }
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
 
-        // Mínimo de 30px para registar swipe
+      container.addEventListener('touchend', (e) => {
+        if (!gesture) return;
+        const t = touchById(e.changedTouches, gesture.id);
+        if (!t) return;
+        const g = gesture;
+        gesture = null;
+        clearGhosts();
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        if (!gameScreen.classList.contains('active')) return;
+
+        const dx = t.clientX - g.x;
+        const dy = t.clientY - g.y;
+        const elapsed = Date.now() - g.time;
+        if (elapsed > 1600) return;
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+        if (!Number.isFinite(absDx) || !Number.isFinite(absDy)) return;
         if (Math.max(absDx, absDy) < 30) return;
 
         initAudio();
+        move(absDx > absDy ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+      }, { passive: false });
 
-        if (absDx > absDy) {
-          move(dx > 0 ? 'right' : 'left');
-        } else {
-          move(dy > 0 ? 'down' : 'up');
-        }
-      }, { passive: true });
+      container.addEventListener('touchcancel', () => {
+        gesture = null;
+        clearGhosts();
+      });
     }
 
     /* ----- Iniciar ----- */

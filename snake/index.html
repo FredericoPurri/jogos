@@ -22,6 +22,8 @@
       --neon-green-glow: rgba(57, 255, 20, 0.6);
       --food-red: #ff3366;
       --food-glow: rgba(255, 51, 102, 0.7);
+      --food-gold: #ffd84a;
+      --food-gold-glow: rgba(255, 216, 74, 0.8);
       --text-primary: #e8ffe8;
       --text-muted: #6a9a6a;
       --border-glow: rgba(57, 255, 20, 0.3);
@@ -134,6 +136,9 @@
     /* Container do canvas com borda neon */
     #canvas-wrapper {
       position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       width: 100%;
       max-width: 520px;
       aspect-ratio: 1;
@@ -316,6 +321,26 @@
       animation: blink 1.2s ease-in-out infinite;
     }
 
+    #golden-indicator {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--food-gold);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      text-shadow: 0 0 8px var(--food-gold-glow);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    #golden-indicator.visible {
+      opacity: 1;
+    }
+
     @keyframes blink {
       0%, 100% { opacity: 1; }
       50%       { opacity: 0.3; }
@@ -386,12 +411,13 @@
     <div id="canvas-wrapper">
       <canvas id="game-canvas"></canvas>
       <div id="pause-indicator">⏸ PAUSADO</div>
+      <div id="golden-indicator">★ Dourada +5</div>
 
       <!-- Tela de menu inicial -->
       <div class="overlay visible" id="menu-overlay">
         <div class="overlay-content">
           <h1>Cobrinha</h1>
-          <p>Coma as frutas, cresça e não bata nas paredes nem em si mesma!</p>
+          <p>Coma as frutas, cresça e não bata nas paredes nem em si mesma! A dourada vale 5 e acelera um pouco.</p>
           <p id="menu-record">Recorde: <strong id="menu-highscore">0</strong></p>
           <button class="btn" id="btn-start">▶ Jogar</button>
         </div>
@@ -410,7 +436,7 @@
       <!-- Tela de game over -->
       <div class="overlay" id="gameover-overlay">
         <div class="overlay-content">
-          <h2>💀 Game Over</h2>
+          <h2 id="gameover-title">💀 Game Over</h2>
           <p>Sua pontuação</p>
           <div class="final-score" id="final-score">0</div>
           <div class="record-badge" id="new-record" style="display:none">🏆 Novo Recorde!</div>
@@ -436,11 +462,13 @@
        ============================================================ */
 
     // ── Constantes de configuração ──────────────────────────────
-    const GRID_SIZE   = 20;          // Células por lado da grade
-    const BASE_SPEED  = 150;         // ms entre cada tick (velocidade base)
-    const MIN_SPEED   = 60;          // Velocidade máxima (ms mínimo)
-    const SPEED_STEP  = 3;           // Redução de ms a cada ponto
-    const STORAGE_KEY = 'cobrinha_highscore';
+    const GRID_SIZE     = 20;        // Células por lado da grade
+    const BASE_SPEED    = 150;       // ms entre cada tick (velocidade base)
+    const MIN_SPEED     = 60;        // Velocidade máxima (ms mínimo)
+    const SPEED_STEP    = 3;         // Redução de ms por fruta (a dourada conta 2)
+    const GOLDEN_CHANCE = 0.1;       // Fruta dourada rara
+    const GOLDEN_SCORE  = 5;
+    const STORAGE_KEY   = 'cobrinha_highscore';
 
     // ── Estados do jogo ─────────────────────────────────────────
     const STATE = { MENU: 'menu', PLAYING: 'playing', PAUSED: 'paused', GAMEOVER: 'gameover' };
@@ -457,20 +485,24 @@
     const pauseOverlay  = document.getElementById('pause-overlay');
     const gameoverOverlay = document.getElementById('gameover-overlay');
     const pauseIndicator  = document.getElementById('pause-indicator');
+    const goldenIndicator = document.getElementById('golden-indicator');
+    const gameoverTitle   = document.getElementById('gameover-title');
 
     // ── Estado do jogo ────────────────────────────────────────────
     let gameState   = STATE.MENU;
     let snake       = [];           // Array de {x, y}
     let direction   = { x: 1, y: 0 };
     let nextDir     = { x: 1, y: 0 };
-    let food        = { x: 0, y: 0 };
+    let food        = { x: 0, y: 0, golden: false };
     let score       = 0;
+    let speedLevel  = 0;            // Frutas normais +1; dourada +2 (não +5)
     let highScore   = 0;
     let tickInterval = BASE_SPEED;
     let lastTick    = 0;
     let animFrame   = null;
     let cellSize    = 0;            // Tamanho de cada célula em pixels
     let glowPhase   = 0;            // Fase da animação de brilho
+    let pointerLockedUntil = 0;     // Evita o toque de pausa cair no "Continuar"
 
     // Partículas ao comer
     let particles = [];
@@ -505,6 +537,18 @@
     function soundEat() {
       playTone(440, 0.08, 'sine', 0.2);
       setTimeout(() => playTone(660, 0.1, 'sine', 0.15), 60);
+    }
+
+    function soundEatGolden() {
+      [523, 659, 784, 1046].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.09, 'sine', 0.16), i * 45);
+      });
+    }
+
+    function soundWin() {
+      [392, 523, 659, 784].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.14, 'triangle', 0.14), i * 90);
+      });
     }
 
     /** Som de início do jogo */
@@ -542,13 +586,18 @@
     // ── Redimensionamento responsivo do canvas ────────────────────
     function resizeCanvas() {
       const wrapper = document.getElementById('canvas-wrapper');
-      const size    = wrapper.clientWidth;
-      // Canvas interno em alta resolução para nitidez
       const dpr = window.devicePixelRatio || 1;
-      canvas.width  = size * dpr;
-      canvas.height = size * dpr;
+      // O bitmap é inteiro; cellSize nasce dele. Usar clientWidth cru
+      // estoura a grade na direita e embaixo — essas paredes cortam, as outras não.
+      const cssSize = Math.min(wrapper.clientWidth, wrapper.clientHeight);
+      const bitmap  = Math.max(1, Math.floor(cssSize * dpr));
+      canvas.width  = bitmap;
+      canvas.height = bitmap;
+      const logical = bitmap / dpr;
+      canvas.style.width  = logical + 'px';
+      canvas.style.height = logical + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      cellSize = size / GRID_SIZE;
+      cellSize = logical / GRID_SIZE;
     }
 
     // ── Inicialização da cobra ────────────────────────────────────
@@ -564,23 +613,49 @@
     }
 
     // ── Spawn de comida em posição livre ──────────────────────────
+    function updateGoldenIndicator() {
+      const show = food.golden && food.x >= 0 &&
+        (gameState === STATE.PLAYING || gameState === STATE.PAUSED);
+      goldenIndicator.classList.toggle('visible', show);
+    }
+
+    /** Escolhe uma célula vazia. false = tabuleiro cheio (não deixa comida no corpo). */
     function spawnFood() {
-      const occupied = new Set(snake.map(s => `${s.x},${s.y}`));
-      let attempts = 0;
-      do {
-        food.x = Math.floor(Math.random() * GRID_SIZE);
-        food.y = Math.floor(Math.random() * GRID_SIZE);
-        attempts++;
-      } while (occupied.has(`${food.x},${food.y}`) && attempts < 500);
+      const occupied = new Set(snake.map(s => s.x + ',' + s.y));
+      const free = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (!occupied.has(x + ',' + y)) free.push({ x: x, y: y });
+        }
+      }
+      if (free.length === 0) {
+        food.x = -1;
+        food.y = -1;
+        food.golden = false;
+        updateGoldenIndicator();
+        return false;
+      }
+      const pick = free[Math.floor(Math.random() * free.length)];
+      food.x = pick.x;
+      food.y = pick.y;
+      food.golden = Math.random() < GOLDEN_CHANCE;
+      updateGoldenIndicator();
+      return true;
+    }
+
+    function isOpposite(a, b) {
+      return !!a && !!b && (a.x + b.x === 0) && (a.y + b.y === 0) && (a.x !== 0 || a.y !== 0);
     }
 
     // ── Velocidade progressiva ────────────────────────────────────
     function updateSpeed() {
-      tickInterval = Math.max(MIN_SPEED, BASE_SPEED - score * SPEED_STEP);
+      tickInterval = Math.max(MIN_SPEED, BASE_SPEED - speedLevel * SPEED_STEP);
     }
 
     // ── Partículas de efeito ao comer ─────────────────────────────
-    function spawnParticles(x, y) {
+    function spawnParticles(x, y, golden) {
+      const colorA = golden ? '#ffd84a' : '#39ff14';
+      const colorB = golden ? '#fff6c8' : '#ff3366';
       for (let i = 0; i < 12; i++) {
         const angle = (Math.PI * 2 * i) / 12;
         particles.push({
@@ -589,7 +664,7 @@
           vx: Math.cos(angle) * (2 + Math.random() * 3),
           vy: Math.sin(angle) * (2 + Math.random() * 3),
           life: 1.0,
-          color: Math.random() > 0.5 ? '#39ff14' : '#ff3366',
+          color: Math.random() > 0.5 ? colorA : colorB,
         });
       }
     }
@@ -621,7 +696,7 @@
 
     /** Desenha a grade de fundo */
     function drawGrid() {
-      const size = canvas.width / (window.devicePixelRatio || 1);
+      const size = cellSize * GRID_SIZE;
       ctx.strokeStyle = 'rgba(57, 255, 20, 0.04)';
       ctx.lineWidth   = 0.5;
       for (let i = 0; i <= GRID_SIZE; i++) {
@@ -637,27 +712,43 @@
       }
     }
 
-    /** Desenha a comida com pulsação */
+    /** Desenha a comida com pulsação (dourada = estrela, vale mais) */
     function drawFood() {
+      if (food.x < 0 || food.y < 0) return;
       const cx = food.x * cellSize + cellSize / 2;
       const cy = food.y * cellSize + cellSize / 2;
-      const pulse = 0.7 + 0.3 * Math.sin(glowPhase * 3);
+      const pulse = 0.75 + 0.25 * Math.sin(glowPhase * (food.golden ? 5 : 3));
       const radius = (cellSize / 2 - 2) * pulse;
+      const glow = food.golden ? '#ffd84a' : '#ff3366';
+      const core = food.golden ? '#fff6c8' : '#ff99aa';
 
-      // Brilho externo
-      ctx.shadowColor = '#ff3366';
-      ctx.shadowBlur  = 15 * pulse;
-      ctx.fillStyle   = '#ff3366';
+      ctx.shadowColor = glow;
+      ctx.shadowBlur  = (food.golden ? 22 : 15) * pulse;
+      ctx.fillStyle   = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      if (food.golden) drawStar(cx, cy, radius, radius * 0.46);
+      else ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Núcleo brilhante
-      ctx.shadowBlur  = 0;
-      ctx.fillStyle   = '#ff99aa';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle  = core;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.45, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(1, radius * 0.32), 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    function drawStar(cx, cy, outerR, innerR) {
+      const spikes = 5;
+      let rot = -Math.PI / 2;
+      const step = Math.PI / spikes;
+      ctx.moveTo(cx, cy - outerR);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+        rot += step;
+        ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+        rot += step;
+      }
+      ctx.closePath();
     }
 
     /** Desenha a cobra com gradiente neon */
@@ -676,7 +767,7 @@
         const x    = seg.x * cellSize + pad;
         const y    = seg.y * cellSize + pad;
         const size = cellSize - pad * 2;
-        const radius = isHead ? 6 : 4;
+        const radius = Math.min(isHead ? 6 : 4, size / 2);
 
         ctx.shadowColor = isHead ? '#39ff14' : 'transparent';
         ctx.shadowBlur  = isHead ? 12 : 0;
@@ -729,7 +820,7 @@
 
     /** Renderização completa de um frame */
     function render() {
-      const size = canvas.width / (window.devicePixelRatio || 1);
+      const size = cellSize * GRID_SIZE;
       ctx.clearRect(0, 0, size, size);
       drawGrid();
       drawFood();
@@ -741,52 +832,73 @@
 
     /** Avança um tick do jogo */
     function gameTick() {
-      direction = { ...nextDir };
+      if (gameState !== STATE.PLAYING) return;
+
+      // Meia-volta nunca é aplicada, mesmo se a fila tiver escapado no mesmo tick.
+      if (isOpposite(nextDir, direction)) {
+        nextDir = { x: direction.x, y: direction.y };
+      }
+      direction = { x: nextDir.x, y: nextDir.y };
 
       const head = {
         x: snake[0].x + direction.x,
         y: snake[0].y + direction.y,
       };
 
-      // Colisão com paredes
-      if (head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE) {
+      // Quatro paredes no mesmo limite (0 inclusive, GRID_SIZE exclusive).
+      if (head.x < 0 || head.y < 0 || head.x >= GRID_SIZE || head.y >= GRID_SIZE) {
         triggerGameOver();
         return;
       }
 
-      // Colisão com o próprio corpo
-      if (snake.some(seg => seg.x === head.x && seg.y === head.y)) {
-        triggerGameOver();
-        return;
+      const eating = head.x === food.x && head.y === food.y;
+      // Sem crescer, a cauda sai neste passo — não é pescoço. Com comida, ela fica.
+      const bodyLength = eating ? snake.length : Math.max(0, snake.length - 1);
+      for (let i = 0; i < bodyLength; i++) {
+        if (snake[i].x === head.x && snake[i].y === head.y) {
+          triggerGameOver();
+          return;
+        }
       }
 
       snake.unshift(head);
 
-      // Comeu a comida?
-      if (head.x === food.x && head.y === food.y) {
-        score++;
+      if (eating) {
+        const golden = food.golden;
+        const pts = golden ? GOLDEN_SCORE : 1;
+        score += pts;
+        speedLevel += golden ? 2 : 1;
         scoreEl.textContent = score;
         scoreEl.classList.remove('bump');
         void scoreEl.offsetWidth; // força reflow para reiniciar animação
         scoreEl.classList.add('bump');
-        spawnParticles(food.x, food.y);
-        spawnFood();
+        spawnParticles(food.x, food.y, golden);
+        if (golden) soundEatGolden();
+        else soundEat();
+        const placed = spawnFood();
         updateSpeed();
-        soundEat();
+        if (!placed) {
+          triggerGameOver(true);
+          return;
+        }
       } else {
-        snake.pop(); // Remove cauda se não comeu
+        snake.pop();
       }
     }
 
-    /** Game over */
-    function triggerGameOver() {
+    /** Game over. won = tabuleiro cheio, sem passo extra. */
+    function triggerGameOver(won) {
       gameState = STATE.GAMEOVER;
-      soundGameOver();
+      nextDir = { x: direction.x, y: direction.y };
+      if (won) soundWin();
+      else soundGameOver();
       const isNewRecord = saveHighScore();
       finalScoreEl.textContent = score;
       newRecordEl.style.display = isNewRecord ? 'block' : 'none';
+      gameoverTitle.textContent = won ? '🏆 Tabuleiro cheio' : '💀 Game Over';
       showOverlay(gameoverOverlay);
       pauseIndicator.classList.remove('visible');
+      updateGoldenIndicator();
     }
 
     // ── Game loop ─────────────────────────────────────────────────
@@ -822,6 +934,7 @@
       initAudio();
       gameState  = STATE.PLAYING;
       score      = 0;
+      speedLevel = 0;
       tickInterval = BASE_SPEED;
       lastTick   = performance.now();
       scoreEl.textContent = '0';
@@ -830,14 +943,18 @@
       spawnFood();
       hideAllOverlays();
       pauseIndicator.classList.remove('visible');
+      updateGoldenIndicator();
       soundStart();
     }
 
     function pauseGame() {
       if (gameState !== STATE.PLAYING) return;
       gameState = STATE.PAUSED;
+      // O clique fantasma do mesmo toque não pode despausar na hora.
+      pointerLockedUntil = performance.now() + 400;
       showOverlay(pauseOverlay);
       pauseIndicator.classList.add('visible');
+      updateGoldenIndicator();
     }
 
     function resumeGame() {
@@ -846,6 +963,7 @@
       lastTick  = performance.now();
       hideAllOverlays();
       pauseIndicator.classList.remove('visible');
+      updateGoldenIndicator();
     }
 
     function quitToMenu() {
@@ -854,6 +972,7 @@
       showOverlay(menuOverlay);
       pauseIndicator.classList.remove('visible');
       menuHighEl.textContent = highScore;
+      updateGoldenIndicator();
     }
 
     // ── Input: Teclado ────────────────────────────────────────────
@@ -869,11 +988,11 @@
     };
 
     function setDirection(dir) {
-      // Impede inversão de 180°
-      if (dir.x === -direction.x && dir.y === -direction.y) return;
-      // Também impede inversão em relação à próxima direção pendente
-      if (dir.x === -nextDir.x && dir.y === -nextDir.y) return;
-      nextDir = dir;
+      if (!dir || Math.abs(dir.x) + Math.abs(dir.y) !== 1) return;
+      // Direção em curso E a já enfileirada: direita→cima→esquerda no mesmo tick
+      // não pode substituir a fila por um 180 e entrar no pescoço.
+      if (isOpposite(dir, direction) || isOpposite(dir, nextDir)) return;
+      nextDir = { x: dir.x, y: dir.y };
     }
 
     document.addEventListener('keydown', (e) => {
@@ -881,6 +1000,8 @@
       if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) {
         e.preventDefault();
       }
+      // Repeat do espaço alternava pausa/jogo e a cobra seguia andando.
+      if (e.repeat) return;
 
       if (e.key === ' ') {
         if (gameState === STATE.PLAYING)  pauseGame();
@@ -909,6 +1030,7 @@
 
     canvas.addEventListener('touchend', (e) => {
       e.preventDefault();
+      if (gameState !== STATE.PLAYING && gameState !== STATE.PAUSED) return;
       const touch = e.changedTouches[0];
       const dx = touch.clientX - touchStartX;
       const dy = touch.clientY - touchStartY;
@@ -932,8 +1054,25 @@
     // ── Botões da UI ──────────────────────────────────────────────
     document.getElementById('btn-start').addEventListener('click', startGame);
     document.getElementById('btn-restart').addEventListener('click', startGame);
-    document.getElementById('btn-resume').addEventListener('click', resumeGame);
-    document.getElementById('btn-quit').addEventListener('click', quitToMenu);
+    document.getElementById('btn-resume').addEventListener('click', (e) => {
+      if (performance.now() < pointerLockedUntil) {
+        e.preventDefault();
+        return;
+      }
+      resumeGame();
+    });
+    document.getElementById('btn-quit').addEventListener('click', (e) => {
+      if (performance.now() < pointerLockedUntil) {
+        e.preventDefault();
+        return;
+      }
+      quitToMenu();
+    });
+    pauseOverlay.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      if (performance.now() < pointerLockedUntil) return;
+      resumeGame();
+    });
 
     // ── Redimensionamento ─────────────────────────────────────────
     window.addEventListener('resize', resizeCanvas);

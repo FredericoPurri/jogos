@@ -253,6 +253,41 @@
       border: 1px solid rgba(34, 211, 238, 0.2);
     }
 
+    .diff-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+
+    .diff-switch.menu-diff {
+      justify-content: center;
+      margin: 0 auto 1rem;
+    }
+
+    .diff-switch span {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .diff-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 0.28rem 0.75rem;
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .diff-btn.active {
+      background: rgba(34, 211, 238, 0.16);
+      color: var(--grok);
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+
     /* ===== Placar ===== */
     .scoreboard {
       display: flex;
@@ -379,15 +414,22 @@
       100% { transform: translateY(0); }
     }
 
-    /* Peças vencedoras — brilho pulsante */
+    /* Anel interno: overflow:hidden da célula cortava o brilho externo */
+    .cell.win-cell {
+      overflow: visible;
+      z-index: 3;
+      box-shadow: 0 0 0 3px var(--win), 0 0 18px 2px var(--win);
+    }
+
     .disc.win {
-      animation: winGlow 1.2s ease infinite;
       z-index: 2;
+      box-shadow: inset 0 0 0 4px #fff, inset 0 0 14px var(--win);
+      animation: winGlow 0.9s ease infinite;
     }
 
     @keyframes winGlow {
-      0%, 100% { box-shadow: 0 0 12px 4px var(--win), inset 0 -4px 8px rgba(0,0,0,0.35); }
-      50%      { box-shadow: 0 0 24px 8px var(--win), inset 0 -4px 8px rgba(0,0,0,0.35); }
+      0%, 100% { box-shadow: inset 0 0 0 3px #fff, inset 0 0 10px rgba(167, 139, 250, 0.85); }
+      50%      { box-shadow: inset 0 0 0 5px #fff, inset 0 0 18px #ddd6fe; }
     }
 
     /* ===== Painel de raciocínio Grok ===== */
@@ -511,10 +553,9 @@
     .game-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(7, 11, 20, 0.75);
-      backdrop-filter: blur(6px);
+      background: linear-gradient(to top, rgba(7, 11, 20, 0.92) 0%, rgba(7, 11, 20, 0.28) 46%, rgba(7, 11, 20, 0.08) 100%);
       display: none;
-      align-items: center;
+      align-items: flex-end;
       justify-content: center;
       z-index: 100;
       padding: 1rem;
@@ -601,6 +642,11 @@
           <div class="menu-icon">🧠</div>
           <h2>Jogador vs Grok</h2>
           <p>Você (vermelho) contra o Agente Grok (amarelo). Acompanhe cada passo do raciocínio da IA!</p>
+          <div class="diff-switch menu-diff">
+            <span>Dificuldade</span>
+            <button type="button" class="diff-btn" data-diff="facil">Fácil</button>
+            <button type="button" class="diff-btn active" data-diff="dificil">Difícil</button>
+          </div>
           <button class="btn btn-grok" data-mode="pvg">▶ Desafiar o Grok</button>
         </article>
         <article class="menu-card">
@@ -629,6 +675,11 @@
               <span id="turnText">Vez do Jogador 1</span>
             </div>
             <span class="mode-tag" id="modeTag">Modo</span>
+            <div class="diff-switch" id="diffSwitch">
+              <span>IA</span>
+              <button type="button" class="diff-btn" data-diff="facil">Fácil</button>
+              <button type="button" class="diff-btn active" data-diff="dificil">Difícil</button>
+            </div>
             <div class="scoreboard">
               <div class="score-item">
                 <span class="score-disc p1"></span>
@@ -712,6 +763,12 @@
     let gameOver = false;
     let isAnimating = false;
     let aiThinking = false;
+    let busy = false;
+    let matchSeq = 0;
+    let aiTimer = null;
+    let overlayTimer = null;
+    let resultRecorded = false;
+    let difficulty = 'dificil';
     let scores = { p1: 0, p2: 0, draw: 0 };
 
     // Quem é controlado pela IA em cada modo
@@ -762,6 +819,36 @@
     /** Persiste placar no localStorage */
     function saveScores() {
       localStorage.setItem('connect4-grok-scores', JSON.stringify(scores));
+    }
+
+    function aiDepth() {
+      return difficulty === 'facil' ? 1 : 6;
+    }
+
+    function loadDifficulty() {
+      try {
+        const saved = localStorage.getItem('connect4-grok-difficulty');
+        if (saved === 'facil' || saved === 'dificil') difficulty = saved;
+      } catch { /* placar segue sem a preferência */ }
+      applyDifficultyUI();
+    }
+
+    function applyDifficultyUI() {
+      document.querySelectorAll('[data-diff]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.diff === difficulty);
+      });
+    }
+
+    function setDifficulty(next) {
+      if (next !== 'facil' && next !== 'dificil') return;
+      difficulty = next;
+      try { localStorage.setItem('connect4-grok-difficulty', difficulty); } catch { /* ignora */ }
+      applyDifficultyUI();
+    }
+
+    function clearPending() {
+      if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+      if (overlayTimer) { clearTimeout(overlayTimer); overlayTimer = null; }
     }
 
     /** Atualiza exibição do placar na UI */
@@ -842,6 +929,8 @@
         const r = +cell.dataset.row;
         const c = +cell.dataset.col;
         const val = board[r][c];
+        const isWin = winCells.some(([wr, wc]) => wr === r && wc === c);
+        cell.classList.toggle('win-cell', isWin);
 
         // Remove peça antiga
         const old = cell.querySelector('.disc');
@@ -850,9 +939,7 @@
         if (val !== EMPTY) {
           const disc = document.createElement('div');
           disc.className = `disc p${val}`;
-          if (winCells.some(([wr, wc]) => wr === r && wc === c)) {
-            disc.classList.add('win');
-          }
+          if (isWin) disc.classList.add('win');
           cell.appendChild(disc);
         }
       });
@@ -908,7 +995,7 @@
       return count;
     }
 
-    /** Retorna as 4 células vencedoras se existirem, senão null */
+    /** Retorna as peças do 4 em linha que incluem o lance, ou null */
     function checkWinFrom(r, c, player) {
       const directions = [
         [0, 1],   // horizontal
@@ -916,24 +1003,32 @@
         [1, 1],   // diagonal ↘
         [1, -1]   // diagonal ↙
       ];
+      const winning = [];
+      const seen = new Set();
 
       for (const [dr, dc] of directions) {
-        const cells = [[r, c]];
-        // Conta numa direção
+        const line = [[r, c]];
         let nr = r + dr, nc = c + dc;
         while (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === player) {
-          cells.push([nr, nc]);
+          line.push([nr, nc]);
           nr += dr; nc += dc;
         }
-        // Conta na direção oposta
         nr = r - dr; nc = c - dc;
         while (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === player) {
-          cells.unshift([nr, nc]);
+          line.unshift([nr, nc]);
           nr -= dr; nc -= dc;
         }
-        if (cells.length >= 4) return cells.slice(0, 4);
+        if (line.length < 4) continue;
+        const idx = line.findIndex(([rr, cc]) => rr === r && cc === c);
+        const start = Math.max(0, Math.min(idx, line.length - 4));
+        for (let i = start; i < start + 4; i++) {
+          const key = line[i][0] + ',' + line[i][1];
+          if (seen.has(key)) continue;
+          seen.add(key);
+          winning.push(line[i]);
+        }
       }
-      return null;
+      return winning.length ? winning : null;
     }
 
     /** Verifica vitória após última jogada */
@@ -963,7 +1058,13 @@
       if (playerCount === 4) return SCORE_WIN;
       if (oppCount === 4) return SCORE_LOSE;
 
-      // Pontuação heurística por ameaças e oportunidades
+      // Fácil ignora as ameaças do oponente — só empurra o próprio jogo
+      if (difficulty === 'facil') {
+        if (playerCount === 3 && emptyCount === 1) return 10;
+        if (playerCount === 2 && emptyCount === 2) return 3;
+        return 0;
+      }
+
       if (playerCount === 3 && emptyCount === 1) return 50;
       if (playerCount === 2 && emptyCount === 2) return 8;
       if (oppCount === 3 && emptyCount === 1) return -80;
@@ -979,7 +1080,7 @@
       // Bônus por controle do centro (estratégia clássica do Connect 4)
       const centerCol = Math.floor(COLS / 2);
       const centerCount = board.filter(row => row[centerCol] === player).length;
-      score += centerCount * 6;
+      score += centerCount * (difficulty === 'facil' ? 4 : 6);
 
       // Avalia todas as janelas horizontais, verticais e diagonais de 4
       // Horizontal
@@ -1012,61 +1113,46 @@
 
     /**
      * Minimax com poda alfa-beta.
+     * Só o jogador da vez pode fechar 4 — ameaça do outro lado não é vitória.
      * Retorna { score, col } com a melhor jogada.
      */
-    function minimax(depth, alpha, beta, maximizing, player, aiPlayer) {
+    function minimax(depth, alpha, beta, maximizing, aiPlayer) {
       const opponent = aiPlayer === P1 ? P2 : P1;
       const validCols = getValidColumns();
 
-      // Verifica vitória/derrota imediata
-      for (const col of validCols) {
-        const row = getDropRow(col);
-        board[row][col] = aiPlayer;
-        if (checkWin(row, col, aiPlayer)) {
-          board[row][col] = EMPTY;
-          return { score: SCORE_WIN + depth, col };
-        }
-        board[row][col] = EMPTY;
-      }
+      if (validCols.length === 0) return { score: 0, col: -1 };
 
-      for (const col of validCols) {
-        const row = getDropRow(col);
-        board[row][col] = opponent;
-        if (checkWin(row, col, opponent)) {
-          board[row][col] = EMPTY;
-          return { score: SCORE_LOSE - depth, col };
-        }
-        board[row][col] = EMPTY;
-      }
-
-      if (depth === 0 || validCols.length === 0) {
-        return { score: evaluateBoard(aiPlayer), col: validCols[0] ?? -1 };
-      }
-
-      // Ordena colunas: centro primeiro (melhora poda)
       const orderedCols = [...validCols].sort((a, b) =>
         Math.abs(a - 3) - Math.abs(b - 3)
       );
+
+      if (depth === 0) return { score: evaluateBoard(aiPlayer), col: orderedCols[0] };
 
       let bestCol = orderedCols[0];
       let bestScore = maximizing ? -Infinity : Infinity;
 
       for (const col of orderedCols) {
         const row = getDropRow(col);
-        board[row][col] = maximizing ? aiPlayer : opponent;
+        const mover = maximizing ? aiPlayer : opponent;
+        board[row][col] = mover;
 
-        const result = minimax(depth - 1, alpha, beta, !maximizing, player, aiPlayer);
+        let score;
+        if (checkWin(row, col, mover)) {
+          score = maximizing ? SCORE_WIN + depth : SCORE_LOSE - depth;
+        } else {
+          score = minimax(depth - 1, alpha, beta, !maximizing, aiPlayer).score;
+        }
         board[row][col] = EMPTY;
 
         if (maximizing) {
-          if (result.score > bestScore) { bestScore = result.score; bestCol = col; }
+          if (score > bestScore) { bestScore = score; bestCol = col; }
           alpha = Math.max(alpha, bestScore);
         } else {
-          if (result.score < bestScore) { bestScore = result.score; bestCol = col; }
+          if (score < bestScore) { bestScore = score; bestCol = col; }
           beta = Math.min(beta, bestScore);
         }
 
-        if (beta <= alpha) break; // Poda alfa-beta
+        if (beta <= alpha) break;
       }
 
       return { score: bestScore, col: bestCol };
@@ -1138,102 +1224,122 @@
      * Executa o processo de raciocínio visível do Agente Grok
      * e retorna a coluna escolhida.
      */
-    async function grokThink(aiPlayer) {
+    function turnStale(seq) {
+      return seq !== matchSeq || gameOver;
+    }
+
+    async function grokThink(aiPlayer, seq) {
+      if (turnStale(seq)) return -1;
       aiThinking = true;
+      updateTurnIndicator();
       const agentName = aiPlayer === P1 ? PLAYER_NAMES[gameMode].p1 : PLAYER_NAMES[gameMode].p2;
-      const opponent  = aiPlayer === P1 ? P2 : P1;
+      const diffName = () => (difficulty === 'facil' ? 'Fácil' : 'Difícil');
 
       grokAgentName.textContent = agentName;
       thinkingStatus.textContent = 'Pensando...';
       thinkingStatus.classList.add('active');
       clearThoughts();
 
-      const validCols = getValidColumns();
-      const depth = gameMode === 'gvg' ? 5 : 6; // Profundidade do minimax
+      try {
+        const validCols = getValidColumns();
+        addThought('scan', '🔍 Analisando tabuleiro',
+          `Examinando ${ROWS}×${COLS} células. ${validCols.length} coluna(s) disponível(is): ` +
+          validCols.map(c => c + 1).join(', ') + '.');
+        await delay(600);
+        if (turnStale(seq)) return -1;
 
-      // Passo 1: Análise do tabuleiro
-      addThought('scan', '🔍 Analisando tabuleiro',
-        `Examinando ${ROWS}×${COLS} células. ${validCols.length} coluna(s) disponível(is): ` +
-        validCols.map(c => c + 1).join(', ') + '.');
-      await delay(600);
-
-      // Passo 2: Contagem de peças
-      const p1Count = board.flat().filter(v => v === P1).length;
-      const p2Count = board.flat().filter(v => v === P2).length;
-      addThought('scan', '📊 Estado atual',
-        `Vermelho: ${p1Count} peça(s) · Amarelo: ${p2Count} peça(s). ` +
-        `Jogando como <strong>${agentName}</strong> (${aiPlayer === P1 ? '🔴' : '🟡'}).`);
-      await delay(500);
-
-      // Passo 3: Detecção de ameaças
-      const { threats, opportunities } = detectThreats(aiPlayer);
-
-      if (threats.length > 0) {
-        addThought('threat', '⚠️ Ameaça crítica detectada',
-          `Oponente pode vencer na(s) coluna(s): <strong>${threats.map(c => c + 1).join(', ')}</strong>. ` +
-          `Bloqueio é prioridade máxima!`);
-        await delay(700);
-      } else {
-        addThought('threat', '✅ Sem ameaças imediatas',
-          'Nenhuma vitória direta do oponente no próximo turno. Posso jogar estrategicamente.');
-        await delay(450);
-      }
-
-      // Passo 4: Oportunidades ofensivas
-      if (opportunities.length > 0) {
-        addThought('attack', '🎯 Oportunidade de vitória!',
-          `Posso vencer agora na(s) coluna(s): <strong>${opportunities.map(c => c + 1).join(', ')}</strong>! ` +
-          `Jogada ofensiva recomendada.`);
-        await delay(700);
-      } else {
-        addThought('attack', '🔎 Buscando sequências',
-          'Nenhuma vitória imediata. Vou construir ameaças duplas e controlar o centro.');
+        const p1Count = board.flat().filter(v => v === P1).length;
+        const p2Count = board.flat().filter(v => v === P2).length;
+        addThought('scan', '📊 Estado atual',
+          `Vermelho: ${p1Count} peça(s) · Amarelo: ${p2Count} peça(s). ` +
+          `Jogando como <strong>${agentName}</strong> (${aiPlayer === P1 ? '🔴' : '🟡'}).`);
         await delay(500);
+        if (turnStale(seq)) return -1;
+
+        const { threats, opportunities } = detectThreats(aiPlayer);
+
+        if (threats.length > 0) {
+          const colsTxt = threats.map(c => c + 1).join(', ');
+          if (difficulty === 'facil') {
+            addThought('threat', '⚠️ Ameaça à vista',
+              `Oponente pode vencer na(s) coluna(s): <strong>${colsTxt}</strong>. ` +
+              `No Fácil eu olho só ${aiDepth()} lance e não simulo a resposta.`);
+          } else {
+            addThought('threat', '⚠️ Ameaça crítica detectada',
+              `Oponente pode vencer na(s) coluna(s): <strong>${colsTxt}</strong>. ` +
+              `Bloqueio é prioridade máxima!`);
+          }
+          await delay(700);
+        } else {
+          addThought('threat', '✅ Sem ameaças imediatas',
+            'Nenhuma vitória direta do oponente no próximo turno. Posso jogar estrategicamente.');
+          await delay(450);
+        }
+        if (turnStale(seq)) return -1;
+
+        if (opportunities.length > 0) {
+          addThought('attack', '🎯 Oportunidade de vitória!',
+            `Posso vencer agora na(s) coluna(s): <strong>${opportunities.map(c => c + 1).join(', ')}</strong>! ` +
+            `Jogada ofensiva recomendada.`);
+          await delay(700);
+        } else {
+          addThought('attack', '🔎 Buscando sequências',
+            'Nenhuma vitória imediata. Vou construir ameaças duplas e controlar o centro.');
+          await delay(500);
+        }
+        if (turnStale(seq)) return -1;
+
+        const rankings = rankColumns(aiPlayer);
+        const top3 = rankings.slice(0, 3);
+        addThought('eval', '🧮 Avaliando colunas',
+          (top3.length ? top3.map(r =>
+            `Coluna ${r.col + 1}: score ${r.score > 0 ? '+' : ''}${r.score}`
+          ).join('<br>') : 'Sem colunas livres.') +
+          (rankings.length > 3 ? `<br><em>...e mais ${rankings.length - 3} coluna(s)</em>` : ''));
+        await delay(650);
+        if (turnStale(seq)) return -1;
+
+        const depth = aiDepth();
+        const centerBonus = board.filter(row => row[3] === aiPlayer).length;
+        addThought('strategy', '🧠 Estratégia',
+          `Modo <strong>${diffName()}</strong> · profundidade ${depth}. ` +
+          `Centro: ${centerBonus}/6 na coluna 4. ` +
+          (depth <= 1
+            ? 'Sem simular a resposta do oponente.'
+            : `Minimax com poda alfa-beta, ${depth} lances à frente.`));
+        await delay(800);
+        if (turnStale(seq)) return -1;
+
+        const searchDepth = aiDepth();
+        const { score, col } = minimax(searchDepth, -Infinity, Infinity, true, aiPlayer);
+        if (turnStale(seq)) return -1;
+
+        let reason = '';
+        if (opportunities.includes(col)) {
+          reason = 'Vitória garantida nesta coluna!';
+        } else if (threats.includes(col)) {
+          reason = 'Bloqueio defensivo necessário.';
+        } else if (col === 3) {
+          reason = 'Coluna central oferece mais opções futuras.';
+        } else {
+          reason = `Melhor score heurístico (${score}) entre todas as opções.`;
+        }
+
+        const row = isValidMove(col) ? getDropRow(col) : -1;
+        const where = row >= 0
+          ? `Jogar na <strong>coluna ${col + 1}</strong> (linha ${row + 1}). `
+          : 'Nenhuma coluna legal. ';
+        addThought('decision', '✅ Decisão final', where + reason);
+        await delay(500);
+        if (turnStale(seq)) return -1;
+        return isValidMove(col) ? col : -1;
+      } finally {
+        if (seq === matchSeq) {
+          aiThinking = false;
+          thinkingStatus.classList.remove('active');
+          if (!gameOver) thinkingStatus.textContent = 'Jogou!';
+        }
       }
-
-      // Passo 5: Avaliação de colunas
-      const rankings = rankColumns(aiPlayer);
-      const top3 = rankings.slice(0, 3);
-      addThought('eval', '🧮 Avaliando colunas',
-        top3.map((r, i) =>
-          `Coluna ${r.col + 1}: score ${r.score > 0 ? '+' : ''}${r.score}`
-        ).join('<br>') +
-        (rankings.length > 3 ? `<br><em>...e mais ${rankings.length - 3} coluna(s)</em>` : ''));
-      await delay(650);
-
-      // Passo 6: Estratégia
-      const centerBonus = board.filter(row => row[3] === aiPlayer).length;
-      addThought('strategy', '🧠 Estratégia',
-        `Controle do centro: ${centerBonus}/6 células na coluna 4. ` +
-        `Executando minimax (profundidade ${depth}) com poda alfa-beta ` +
-        `para simular ${depth} jogadas à frente...`);
-      await delay(800);
-
-      // Passo 7: Cálculo real via minimax
-      const maximizing = currentPlayer === aiPlayer;
-      const { score, col } = minimax(depth, -Infinity, Infinity, maximizing, currentPlayer, aiPlayer);
-
-      // Passo 8: Decisão final
-      let reason = '';
-      if (opportunities.includes(col)) {
-        reason = 'Vitória garantida nesta coluna!';
-      } else if (threats.includes(col)) {
-        reason = 'Bloqueio defensivo necessário.';
-      } else if (col === 3) {
-        reason = 'Coluna central oferece mais opções futuras.';
-      } else {
-        reason = `Melhor score heurístico (${score}) entre todas as opções.`;
-      }
-
-      addThought('decision', '✅ Decisão final',
-        `Jogar na <strong>coluna ${col + 1}</strong> (linha ${getDropRow(col) + 1}). ${reason}`);
-      await delay(500);
-
-      thinkingStatus.textContent = 'Jogou!';
-      thinkingStatus.classList.remove('active');
-      aiThinking = false;
-
-      return col;
     }
 
     /* ============================================================
@@ -1256,13 +1362,26 @@
       }
     }
 
+    /** Um lance por vez — clique rápido e timer da IA compartilham esta trava */
+    async function beginTurn(seq, fn) {
+      if (busy || seq !== matchSeq || gameOver) return;
+      busy = true;
+      try {
+        await fn();
+      } finally {
+        if (seq === matchSeq) busy = false;
+      }
+    }
+
     /** Processa clique numa coluna (jogador humano) */
     async function handleColumnClick(col) {
-      if (gameOver || isAnimating || aiThinking) return;
+      if (busy || gameOver || isAnimating || aiThinking) return;
       if (AI_PLAYERS[gameMode].includes(currentPlayer)) return;
       if (!isValidMove(col)) return;
 
-      await playMove(col, currentPlayer);
+      const seq = matchSeq;
+      const player = currentPlayer;
+      await beginTurn(seq, () => playMove(col, player, seq));
     }
 
     /** Desabilita colunas durante animação (sem re-renderizar peças) */
@@ -1273,64 +1392,70 @@
     }
 
     /** Executa uma jogada completa: animação + verificação + troca de turno */
-    async function playMove(col, player) {
+    async function playMove(col, player, seq) {
+      if (seq !== matchSeq || gameOver || isAnimating) return;
+      if (player !== currentPlayer || !isValidMove(col)) return;
+
       isAnimating = true;
       const row = applyMove(col, player);
       if (row === -1) { isAnimating = false; return; }
 
-      // Apenas trava colunas — animateDrop renderiza a peça caindo
       lockColumns();
       await animateDrop(col, player, row);
+      if (seq !== matchSeq) return;
 
-      // Verifica vitória
       const winCells = checkWin(row, col, player);
       if (winCells) {
         gameOver = true;
+        isAnimating = false;
         renderBoard(winCells);
         handleGameEnd(player, winCells);
-        isAnimating = false;
         return;
       }
 
-      // Verifica empate
-      if (isBoardFull()) {
+      if (isBoardFull() || getValidColumns().length === 0) {
         gameOver = true;
-        handleGameEnd(null);
         isAnimating = false;
+        renderBoard();
+        handleGameEnd(null);
         return;
       }
 
-      // Próximo jogador
       currentPlayer = player === P1 ? P2 : P1;
       isAnimating = false;
       updateTurnIndicator();
       renderBoard();
 
-      // Se próximo é IA, dispara pensamento
-      if (!gameOver && AI_PLAYERS[gameMode].includes(currentPlayer)) {
-        await runAITurn();
+      if (seq !== matchSeq || gameOver) return;
+      if (AI_PLAYERS[gameMode].includes(currentPlayer)) {
+        await runAITurn(seq);
       }
     }
 
     /** Turno da IA Grok */
-    async function runAITurn() {
-      if (gameOver) return;
+    async function runAITurn(seq) {
+      if (seq !== matchSeq || gameOver) return;
+      if (!AI_PLAYERS[gameMode].includes(currentPlayer)) return;
 
+      const player = currentPlayer;
       updateTurnIndicator();
-      const col = await grokThink(currentPlayer);
+      const col = await grokThink(player, seq);
+      if (seq !== matchSeq || gameOver || currentPlayer !== player) return;
 
-      if (!isValidMove(col)) {
-        // Fallback: primeira coluna válida
-        const fallback = getValidColumns()[0];
-        if (fallback !== undefined) await playMove(fallback, currentPlayer);
-        return;
+      let moveCol = col;
+      if (!isValidMove(moveCol)) {
+        const options = getValidColumns();
+        moveCol = options.length ? options[Math.floor((options.length - 1) / 2)] : -1;
       }
-
-      await playMove(col, currentPlayer);
+      if (!isValidMove(moveCol)) return;
+      await playMove(moveCol, player, seq);
     }
 
     /** Trata fim de jogo: placar + overlay */
     function handleGameEnd(winner, winCells) {
+      if (resultRecorded) return;
+      resultRecorded = true;
+      const seq = matchSeq;
       const names = PLAYER_NAMES[gameMode];
 
       if (winner === null) {
@@ -1352,11 +1477,18 @@
 
       saveScores();
       updateScoreDisplay();
-      gameOverlay.classList.add('visible');
+      overlayTimer = setTimeout(() => {
+        if (seq !== matchSeq) return;
+        gameOverlay.classList.add('visible');
+      }, 520);
     }
 
     /** Inicia nova partida no modo selecionado */
     function startGame(mode) {
+      matchSeq++;
+      clearPending();
+      resultRecorded = false;
+      busy = false;
       gameMode = mode;
       board = createEmptyBoard();
       currentPlayer = P1;
@@ -1390,10 +1522,26 @@
         thinkingStatus.textContent = 'Aguardando';
       }
 
-      // Se modo Grok vs Grok ou Grok joga primeiro (não neste caso — P1 humano em pvg)
+      const seq = matchSeq;
       if (mode === 'gvg') {
-        setTimeout(() => runAITurn(), 800);
+        aiTimer = setTimeout(() => {
+          aiTimer = null;
+          if (seq !== matchSeq || gameOver) return;
+          beginTurn(seq, () => runAITurn(seq));
+        }, 800);
       }
+    }
+
+    function leaveToMenu() {
+      matchSeq++;
+      clearPending();
+      busy = false;
+      aiThinking = false;
+      isAnimating = false;
+      gameOver = true;
+      gameScreen.classList.remove('active');
+      menuScreen.classList.add('active');
+      gameOverlay.classList.remove('visible');
     }
 
     /** Reinicia partida mantendo modo e placar */
@@ -1405,28 +1553,20 @@
        EVENT LISTENERS
        ============================================================ */
 
-    // Botões do menu
     document.querySelectorAll('[data-mode]').forEach(btn => {
       btn.addEventListener('click', () => startGame(btn.dataset.mode));
     });
 
-    // Voltar ao menu
-    document.getElementById('btnBack').addEventListener('click', () => {
-      gameScreen.classList.remove('active');
-      menuScreen.classList.add('active');
-      gameOverlay.classList.remove('visible');
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => setDifficulty(btn.dataset.diff));
     });
 
-    // Overlay: revanche e menu
+    document.getElementById('btnBack').addEventListener('click', leaveToMenu);
     document.getElementById('btnRematch').addEventListener('click', rematch);
-    document.getElementById('btnMenu').addEventListener('click', () => {
-      gameOverlay.classList.remove('visible');
-      gameScreen.classList.remove('active');
-      menuScreen.classList.add('active');
-    });
+    document.getElementById('btnMenu').addEventListener('click', leaveToMenu);
 
-    // Inicialização
     loadScores();
+    loadDifficulty();
   </script>
 </body>
 </html>

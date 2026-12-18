@@ -90,6 +90,10 @@
       display: flex;
     }
 
+    #game-screen {
+      position: relative;
+    }
+
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(12px); }
       to   { opacity: 1; transform: translateY(0); }
@@ -249,6 +253,15 @@
       animation: pulse 0.6s ease infinite;
     }
 
+    .hud-value.combo {
+      color: var(--text-muted);
+    }
+
+    .hud-value.combo.hot {
+      color: var(--gold);
+      animation: pulse 0.6s ease infinite;
+    }
+
     @keyframes pulse {
       0%, 100% { transform: scale(1); }
       50%      { transform: scale(1.12); }
@@ -372,6 +385,30 @@
       transition: transform 0.15s ease-in;
     }
 
+    /* Toupeira dourada — rara, vale mais e fica menos tempo */
+    .mole-container.golden .mole-head {
+      background: radial-gradient(ellipse at 50% 35%, #fff3b0, #f0a202 55%, #b86e00);
+      box-shadow:
+        inset 0 -4px 8px rgba(0, 0, 0, 0.25),
+        0 0 14px rgba(255, 217, 61, 0.95);
+    }
+
+    .mole-container.golden .mole-nose {
+      background: #fff6d8;
+    }
+
+    .mole-container.golden .mole-head::after {
+      content: '★';
+      position: absolute;
+      top: 2%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.75rem;
+      line-height: 1;
+      color: #fffdf2;
+      text-shadow: 0 0 6px rgba(255, 217, 61, 1);
+    }
+
     /* Corpo da toupeira (desenho CSS) */
     .mole {
       width: 100%;
@@ -450,7 +487,7 @@
       transform: translateX(-50%);
       font-size: 1.2rem;
       font-weight: 800;
-      color: var(--gold);
+      color: var(--green);
       pointer-events: none;
       opacity: 0;
       z-index: 10;
@@ -463,6 +500,43 @@
     @keyframes hitFloat {
       0%   { opacity: 1; transform: translateX(-50%) translateY(0) scale(0.5); }
       100% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(1.2); }
+    }
+
+    .hit-effect.gold {
+      color: var(--gold);
+      font-size: 1.45rem;
+    }
+
+    .combo-banner {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 42%;
+      z-index: 6;
+      text-align: center;
+      font-size: 1.7rem;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      color: var(--gold);
+      text-shadow: 0 2px 0 #12121f, 0 0 12px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    .combo-banner.show,
+    .combo-banner.break {
+      animation: comboIn 0.6s ease;
+    }
+
+    .combo-banner.break {
+      color: var(--accent);
+    }
+
+    @keyframes comboIn {
+      0%   { opacity: 0; transform: scale(0.6); }
+      20%  { opacity: 1; transform: scale(1.12); }
+      70%  { opacity: 1; transform: scale(1); }
+      100% { opacity: 0; transform: scale(1); }
     }
 
     /* Efeito de erro (miss) */
@@ -525,7 +599,8 @@
     .stats-row {
       display: flex;
       justify-content: center;
-      gap: 32px;
+      flex-wrap: wrap;
+      gap: 16px 28px;
       margin: 20px 0;
     }
 
@@ -576,7 +651,7 @@
           <span class="trophy">🏆</span>
           <span>Recorde: <span id="menu-high-score">0</span></span>
         </div>
-        <p>Clique nas toupeiras antes que elas desapareçam!<br>Você tem <strong>30 segundos</strong>. Boa sorte!</p>
+        <p>Clique nas toupeiras antes que elas desapareçam!<br>A <strong>dourada</strong> vale 5 pontos e foge mais rápido. Acertos seguidos fazem combo; errar no buraco vazio quebra.<br>Você tem <strong>30 segundos</strong>. Boa sorte!</p>
 
         <!-- Seletor de tamanho do grid -->
         <div class="grid-selector">
@@ -597,6 +672,10 @@
           <span class="hud-value score" id="score">0</span>
         </div>
         <div class="hud-item">
+          <span class="hud-label">Combo</span>
+          <span class="hud-value combo" id="combo">0</span>
+        </div>
+        <div class="hud-item">
           <span class="hud-label">Tempo</span>
           <span class="hud-value timer" id="timer">30</span>
         </div>
@@ -604,6 +683,7 @@
       <div class="timer-bar">
         <div class="timer-bar-fill" id="timer-bar"></div>
       </div>
+      <div class="combo-banner" id="combo-banner" aria-live="polite"></div>
 
       <!-- Grid de buracos (gerado via JS) -->
       <div class="game-board grid-3" id="game-board"></div>
@@ -629,6 +709,10 @@
           <div class="stat">
             <div class="stat-value" id="stat-accuracy">0%</div>
             <div class="stat-label">Precisão</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="stat-combo">0</div>
+            <div class="stat-label">Máx. combo</div>
           </div>
         </div>
 
@@ -667,6 +751,10 @@
     const MIN_SPAWN_MIN = 150;
     const MIN_SPAWN_MAX = 400;
     const MAX_SIMULTANEOUS = 3;       // máx. toupeiras ao mesmo tempo (grid 4x4)
+    const GOLD_CHANCE = 0.08;         // toupeira dourada rara
+    const GOLD_POINTS = 5;
+    const GOLD_TIME_FACTOR = 0.45;    // some mais rápido que a comum
+    const HOLE_LOCK_MS = 420;         // ignora o 2º pointerdown do mesmo duplo clique
 
     // ---------- Estado do jogo ----------
     let gridSize = 3;
@@ -675,8 +763,12 @@
     let misses = 0;
     let timeLeft = ROUND_DURATION;
     let gameActive = false;
+    let combo = 0;
+    let bestCombo = 0;
     let activeMoles = new Set();    // índices dos buracos com toupeira ativa
+    let moleKinds = {};             // index -> 'gold' | 'normal'
     let moleTimers = {};            // timeouts por buraco
+    let holeLock = {};              // index -> timestamp; trava o gesto extra
     let spawnTimer = null;
     let countdownTimer = null;
     let gameTimer = null;
@@ -692,6 +784,8 @@
     const timerBar       = $('#timer-bar');
     const countdownOverlay = $('#countdown-overlay');
     const countdownNumber  = $('#countdown-number');
+    const comboEl          = $('#combo');
+    const comboBanner      = $('#combo-banner');
 
     // ---------- Web Audio API — Gerador de Sons ----------
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -703,64 +797,80 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
 
-    /** Som de acerto (whack) — tom curto e agudo */
-    function playWhackSound() {
+    /** Som de acerto (whack) — tom curto e agudo; dourada sobe o tom */
+    function playWhackSound(isGold) {
       if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(300, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
-      osc.start(audioCtx.currentTime);
-      osc.stop(audioCtx.currentTime + 0.15);
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'square';
+        const startFreq = isGold ? 640 : 300;
+        const endFreq = isGold ? 180 : 80;
+        const dur = isGold ? 0.18 : 0.15;
+        osc.frequency.setValueAtTime(startFreq, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (err) { /* áudio não pode desfazer o acerto */ }
     }
 
     /** Som de erro (miss) — tom grave e curto */
     function playMissSound() {
       if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.2);
-      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
-      osc.start(audioCtx.currentTime);
-      osc.stop(audioCtx.currentTime + 0.25);
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.2);
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + 0.25);
+      } catch (err) { /* ignora falha de áudio */ }
     }
 
     /** Som de fim de tempo — sequência descendente */
     function playTimerEndSound() {
       if (!audioCtx) return;
-      const notes = [523, 392, 330, 262]; // C5, G4, E4, C4
-      notes.forEach((freq, i) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.type = 'triangle';
-        osc.frequency.value = freq;
-        const start = audioCtx.currentTime + i * 0.2;
-        gain.gain.setValueAtTime(0.25, start);
-        gain.gain.exponentialRampToValueAtTime(0.01, start + 0.3);
-        osc.start(start);
-        osc.stop(start + 0.3);
-      });
+      try {
+        const notes = [523, 392, 330, 262]; // C5, G4, E4, C4
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          const start = audioCtx.currentTime + i * 0.2;
+          gain.gain.setValueAtTime(0.25, start);
+          gain.gain.exponentialRampToValueAtTime(0.01, start + 0.3);
+          osc.start(start);
+          osc.stop(start + 0.3);
+        });
+      } catch (err) { /* fim da rodada não depende do som */ }
     }
 
     // ---------- localStorage — Recorde ----------
     function getHighScore() {
-      return parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+      try {
+        const n = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+        return Number.isFinite(n) ? n : 0;
+      } catch (err) {
+        return 0;
+      }
     }
 
     function setHighScore(val) {
-      localStorage.setItem(STORAGE_KEY, String(val));
+      try {
+        localStorage.setItem(STORAGE_KEY, String(val));
+      } catch (err) { /* segue sem gravar se o file:// bloquear storage */ }
     }
 
     function updateHighScoreDisplays() {
@@ -879,19 +989,35 @@
 
     /** Faz a toupeira aparecer no buraco */
     function showMole(index) {
-      activeMoles.add(index);
       const container = gameBoard.querySelector(`[data-mole="${index}"]`);
+      if (!container) return;
+
+      const golden = Math.random() < GOLD_CHANCE;
+      moleKinds[index] = golden ? 'gold' : 'normal';
+      activeMoles.add(index);
+      holeLock[index] = 0;
+
+      container.classList.toggle('golden', golden);
       container.classList.remove('whacked');
       // Forçar reflow para reiniciar animação
       void container.offsetWidth;
       container.classList.add('up');
 
-      const visibleTime = getMoleVisibleTime();
+      let visibleTime = getMoleVisibleTime();
+      if (golden) visibleTime = Math.max(180, visibleTime * GOLD_TIME_FACTOR);
+      if (moleTimers[index]) clearTimeout(moleTimers[index]);
       moleTimers[index] = setTimeout(() => hideMole(index, false), visibleTime);
     }
 
-    /** Esconde a toupeira (por tempo ou por acerto) */
+    /** Esconde a toupeira (por tempo ou por acerto). Estado sai antes do DOM. */
     function hideMole(index, wasHit) {
+      activeMoles.delete(index);
+      delete moleKinds[index];
+      if (moleTimers[index]) {
+        clearTimeout(moleTimers[index]);
+        delete moleTimers[index];
+      }
+
       const container = gameBoard.querySelector(`[data-mole="${index}"]`);
       if (!container) return;
 
@@ -899,13 +1025,7 @@
         container.classList.add('whacked');
         container.classList.remove('up');
       } else {
-        container.classList.remove('up');
-      }
-
-      activeMoles.delete(index);
-      if (moleTimers[index]) {
-        clearTimeout(moleTimers[index]);
-        delete moleTimers[index];
+        container.classList.remove('up', 'whacked');
       }
     }
 
@@ -915,47 +1035,99 @@
       spawnTimer = setTimeout(spawnMole, getSpawnInterval());
     }
 
+    function updateComboDisplay() {
+      comboEl.textContent = String(combo);
+      comboEl.classList.toggle('hot', combo >= 2);
+    }
+
+    function flashCombo(text, breaking) {
+      comboBanner.textContent = text;
+      comboBanner.classList.remove('show', 'break');
+      void comboBanner.offsetWidth;
+      comboBanner.classList.add(breaking ? 'break' : 'show');
+    }
+
     // ---------- Ação de "bater" na toupeira ----------
     function handleWhack(e, index) {
       e.preventDefault();
       if (!gameActive) return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      if (Date.now() < (holeLock[index] || 0)) return;
 
       const container = gameBoard.querySelector(`[data-mole="${index}"]`);
       const hole = gameBoard.querySelector(`[data-index="${index}"]`);
+      const live = activeMoles.has(index) && container && container.classList.contains('up');
 
-      if (activeMoles.has(index)) {
-        // Acertou!
-        hits++;
-        score++;
-        scoreEl.textContent = score;
-        playWhackSound();
+      if (live) {
+        const golden = moleKinds[index] === 'gold';
+        const points = golden ? GOLD_POINTS : 1;
+        holeLock[index] = Date.now() + HOLE_LOCK_MS;
         hideMole(index, true);
 
-        // Efeito visual +1
-        const effect = hole.querySelector('.hit-effect');
-        effect.classList.remove('show');
-        void effect.offsetWidth;
-        effect.classList.add('show');
+        hits++;
+        combo++;
+        if (combo > bestCombo) bestCombo = combo;
+        score += points;
+        scoreEl.textContent = score;
+        updateComboDisplay();
+        if (combo >= 2) flashCombo('Combo ×' + combo, false);
+        playWhackSound(golden);
+
+        const effect = hole && hole.querySelector('.hit-effect');
+        if (effect) {
+          effect.textContent = '+' + points;
+          effect.classList.toggle('gold', golden);
+          effect.classList.remove('show');
+          void effect.offsetWidth;
+          effect.classList.add('show');
+        }
       } else {
-        // Errou — clicou em buraco vazio
+        holeLock[index] = Date.now() + HOLE_LOCK_MS;
         misses++;
+        const hadCombo = combo >= 2;
+        combo = 0;
+        updateComboDisplay();
+        if (hadCombo) flashCombo('Combo quebrado!', true);
         playMissSound();
-        hole.classList.remove('missed');
-        void hole.offsetWidth;
-        hole.classList.add('missed');
+        if (hole) {
+          hole.classList.remove('missed');
+          void hole.offsetWidth;
+          hole.classList.add('missed');
+        }
       }
+    }
+
+    function stopRoundTimers() {
+      clearInterval(gameTimer);
+      clearTimeout(spawnTimer);
+      clearInterval(countdownTimer);
+      gameTimer = null;
+      spawnTimer = null;
+      countdownTimer = null;
+      Object.keys(moleTimers).forEach((key) => {
+        clearTimeout(moleTimers[key]);
+        delete moleTimers[key];
+      });
     }
 
     // ---------- Timer da rodada ----------
     function startGameTimer() {
+      clearInterval(gameTimer);
       timeLeft = ROUND_DURATION;
       updateTimerDisplay();
 
       gameTimer = setInterval(() => {
+        if (!gameActive) {
+          clearInterval(gameTimer);
+          gameTimer = null;
+          return;
+        }
         timeLeft--;
         updateTimerDisplay();
 
         if (timeLeft <= 0) {
+          clearInterval(gameTimer);
+          gameTimer = null;
           endGame();
         }
       }, 1000);
@@ -976,6 +1148,7 @@
 
     // ---------- Contagem regressiva antes de iniciar ----------
     function startCountdown(callback) {
+      clearInterval(countdownTimer);
       countdownOverlay.classList.add('active');
       let count = 3;
       countdownNumber.textContent = count;
@@ -1004,15 +1177,23 @@
     // ---------- Iniciar jogo ----------
     function startGame() {
       initAudio();
+      stopRoundTimers();
       score = 0;
       hits = 0;
       misses = 0;
+      combo = 0;
+      bestCombo = 0;
       activeMoles.clear();
-      moleTimers = {};
+      moleKinds = {};
+      holeLock = {};
       gameActive = false;
 
       scoreEl.textContent = '0';
-      timerEl.classList.remove('urgent');
+      updateComboDisplay();
+      comboBanner.classList.remove('show', 'break');
+      comboBanner.textContent = '';
+      timeLeft = ROUND_DURATION;
+      updateTimerDisplay();
       buildBoard();
       showScreen(gameScreen);
 
@@ -1025,20 +1206,15 @@
 
     // ---------- Finalizar jogo ----------
     function endGame() {
+      if (!gameActive) return;
       gameActive = false;
-      clearInterval(gameTimer);
-      clearTimeout(spawnTimer);
-      clearInterval(countdownTimer);
+      stopRoundTimers();
 
       // Esconder todas as toupeiras ativas
       activeMoles.forEach(index => hideMole(index, false));
       activeMoles.clear();
-      Object.values(moleTimers).forEach(t => clearTimeout(t));
-      moleTimers = {};
 
-      playTimerEndSound();
-
-      // Verificar recorde
+      // Verificar recorde antes do áudio — som não pode impedir o fim
       const prevHigh = getHighScore();
       const isNewRecord = score > prevHigh;
       if (isNewRecord) setHighScore(score);
@@ -1051,6 +1227,9 @@
       $('#stat-accuracy').textContent = total > 0
         ? Math.round((hits / total) * 100) + '%'
         : '0%';
+      $('#stat-combo').textContent = String(bestCombo);
+
+      playTimerEndSound();
 
       const recordEl = $('#new-record');
       if (isNewRecord) {

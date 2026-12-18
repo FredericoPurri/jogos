@@ -209,6 +209,7 @@
       </div>
       <p>Colete todos os pontos e fuja dos fantasmas!</p>
       <p>Power pellets deixam os fantasmas vulneráveis.</p>
+      <p>No meio da fase, pegue a fruta bônus!</p>
       <button class="btn" id="btn-start">Jogar</button>
       <p class="controls-hint">
         <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ou
@@ -263,13 +264,15 @@
     // Pontuação
     const SCORE_DOT   = 10;
     const SCORE_POWER = 50;
+    const SCORE_FRUIT = 100;
     const GHOST_BONUS = [200, 400, 800]; // Bônus crescente ao comer fantasmas
+    const FRUIT_TIME  = 600;             // ~10s de fruta na tela
+    const FRUIT_POS   = { x: 9, y: 13 }; // corredor central, tile vazio
 
     // Tempos (em frames, ~60fps)
     const FRIGHTENED_DURATION = 480;    // 8 segundos vulnerável
     const DEATH_ANIM_DURATION = 90;     // Animação de morte
     const READY_DURATION      = 120;    // Pausa ao reiniciar após perder vida
-    const GHOST_RESPAWN_TIME  = 180;    // Tempo para fantasma comido voltar
 
     // Velocidades (pixels por frame)
     const PAC_SPEED      = 2;
@@ -318,7 +321,7 @@
     ];
 
     // Posições iniciais
-    const PAC_START  = { x: 9, y: 18 };
+    const PAC_START  = { x: 9, y: 19 }; // corredor de baixo (9,18 é parede)
     const GHOST_HOME = { x: 9, y: 9  };
 
     const GHOST_CONFIG = [
@@ -399,6 +402,14 @@
         });
       },
 
+      // Som da fruta bônus
+      fruit() {
+        this.init();
+        [523, 659, 784].forEach((f, i) => {
+          setTimeout(() => this.playTone(f, 0.12, 'square', 0.14), i * 70);
+        });
+      },
+
       // Som de morte
       die() {
         this.init();
@@ -464,6 +475,7 @@
 
     let pacman = null;
     let ghosts = [];
+    let fruit  = { col: FRUIT_POS.x, row: FRUIT_POS.y, active: false, timer: 0, used: false };
 
     /* ============================================================
        UTILITÁRIOS DO MAPA
@@ -487,10 +499,23 @@
       return map[row][col] === WALL;
     }
 
-    // Verifica se uma posição pixel está num tile transponível
+    // Corredor que sai pela borda esquerda e entra pela direita (e vice-versa)
+    function tunnelRow(row) {
+      return row >= 0 && row < ROWS && map[row][0] !== WALL && map[row][COLS - 1] !== WALL;
+    }
+
+    function wrapCol(col) {
+      return (col + COLS) % COLS;
+    }
+
+    // Verifica se a próxima célula é transponível (com túnel nas bordas)
     function canMove(col, row, dir) {
-      const nc = col + dir.x;
+      if (!dir) return false;
+      let nc = col + dir.x;
       const nr = row + dir.y;
+      if (dir.x !== 0 && dir.y === 0 && (nc < 0 || nc >= COLS) && tunnelRow(row)) {
+        nc = wrapCol(nc);
+      }
       if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return false;
       return map[nr][nc] !== WALL;
     }
@@ -509,10 +534,6 @@
 
     function distTiles(a, b) {
       return Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
-    }
-
-    function opposite(dir) {
-      return { x: -dir.x, y: -dir.y };
     }
 
     /* ============================================================
@@ -538,56 +559,88 @@
       entity.y = center.y;
     }
 
-    // Tenta aplicar a próxima direção desejada (buffer de input)
+    function isCentered(entity) {
+      const c = tileCenter(entity.col, entity.row);
+      return Math.abs(entity.x - c.x) < 0.01 && Math.abs(entity.y - c.y) < 0.01;
+    }
+
+    function isOpposite(a, b) {
+      return !!a && !!b && (a.x !== 0 || a.y !== 0) && a.x === -b.x && a.y === -b.y;
+    }
+
+    // Buffer: curva só no centro do tile. Meia-volta vale na hora (mesmo eixo).
     function trySetDirection(entity) {
-      if (entity.nextDir.x === 0 && entity.nextDir.y === 0) return;
-      if (canMove(entity.col, entity.row, entity.nextDir)) {
-        entity.dir = { ...entity.nextDir };
+      const next = entity.nextDir;
+      if (!next || (next.x === 0 && next.y === 0)) return;
+      if (!isCentered(entity) && !isOpposite(next, entity.dir)) return;
+      if (canMove(entity.col, entity.row, next)) {
+        entity.dir = { x: next.x, y: next.y };
       }
     }
 
-    // Move entidade pixel a pixel; ao cruzar tile, atualiza col/row
+    // Anda até o centro do próximo tile e para nele (não corta canto nem pula célula)
     function moveEntity(entity) {
-      if (entity.dir.x === 0 && entity.dir.y === 0) {
+      if (isOpposite(entity.nextDir, entity.dir) && canMove(entity.col, entity.row, entity.nextDir)) {
+        entity.dir = { x: entity.nextDir.x, y: entity.nextDir.y };
+      }
+
+      if (isCentered(entity)) {
+        trySetDirection(entity);
+        if (!entity.dir || (entity.dir.x === 0 && entity.dir.y === 0) || !canMove(entity.col, entity.row, entity.dir)) {
+          entity.moving = false;
+          return;
+        }
+      } else if (!entity.dir || (entity.dir.x === 0 && entity.dir.y === 0) || !canMove(entity.col, entity.row, entity.dir)) {
+        snapToTile(entity);
         entity.moving = false;
+        trySetDirection(entity);
         return;
       }
 
-      if (!canMove(entity.col, entity.row, entity.dir)) {
+      const center = tileCenter(entity.col, entity.row);
+      if (entity.dir.x !== 0) entity.y = center.y;
+      else entity.x = center.x;
+
+      let destCol = entity.col;
+      let destRow = entity.row;
+      if (entity.dir.x > 0 && entity.x >= center.x) destCol++;
+      else if (entity.dir.x < 0 && entity.x <= center.x) destCol--;
+      else if (entity.dir.y > 0 && entity.y >= center.y) destRow++;
+      else if (entity.dir.y < 0 && entity.y <= center.y) destRow--;
+
+      const wrapping = entity.dir.y === 0 && (destCol < 0 || destCol >= COLS) && tunnelRow(entity.row);
+      if (!wrapping && (destRow < 0 || destRow >= ROWS || destCol < 0 || destCol >= COLS || map[destRow][destCol] === WALL)) {
         snapToTile(entity);
         entity.moving = false;
         return;
       }
+
+      const destX = destCol * TILE + TILE / 2;
+      const destY = destRow * TILE + TILE / 2;
+      const nx = entity.x + entity.dir.x * entity.speed;
+      const ny = entity.y + entity.dir.y * entity.speed;
+      const passed =
+        (entity.dir.x > 0 && nx >= destX) ||
+        (entity.dir.x < 0 && nx <= destX) ||
+        (entity.dir.y > 0 && ny >= destY) ||
+        (entity.dir.y < 0 && ny <= destY);
 
       entity.moving = true;
-      const prevCol = entity.col;
-      const prevRow = entity.row;
-
-      entity.x += entity.dir.x * entity.speed;
-      entity.y += entity.dir.y * entity.speed;
-
-      // Atualiza tile quando a posição cruza o centro da célula
-      const center = tileCenter(entity.col, entity.row);
-      if (entity.dir.x > 0 && entity.x >= center.x + TILE / 2) entity.col++;
-      if (entity.dir.x < 0 && entity.x <= center.x - TILE / 2) entity.col--;
-      if (entity.dir.y > 0 && entity.y >= center.y + TILE / 2) entity.row++;
-      if (entity.dir.y < 0 && entity.y <= center.y - TILE / 2) entity.row--;
-
-      // Bloqueia entrada em parede e alinha ao centro do tile
-      if (isWall(entity.col, entity.row)) {
-        entity.col = prevCol;
-        entity.row = prevRow;
-        snapToTile(entity);
-        entity.moving = false;
+      if (passed) {
+        entity.col = wrapping ? wrapCol(destCol) : destCol;
+        entity.row = destRow;
+        entity.x = wrapping ? entity.col * TILE + TILE / 2 : destX;
+        entity.y = destY;
         return;
       }
 
-      // No centro do tile: tenta mudar direção (buffer de input)
-      const newCenter = tileCenter(entity.col, entity.row);
-      if (Math.abs(entity.x - newCenter.x) < entity.speed &&
-          Math.abs(entity.y - newCenter.y) < entity.speed) {
-        snapToTile(entity);
-        trySetDirection(entity);
+      entity.x = nx;
+      entity.y = ny;
+      if (entity.x < 0 || entity.x >= COLS * TILE) {
+        if (entity.x < 0) entity.x += COLS * TILE;
+        else entity.x -= COLS * TILE;
+        const col = wrapCol(Math.floor(entity.x / TILE));
+        if (!isWall(col, entity.row)) entity.col = col;
       }
     }
 
@@ -600,34 +653,58 @@
       return p;
     }
 
-    function updatePacman() {
-      trySetDirection(pacman);
-      moveEntity(pacman);
-
-      // Coleta de pontos ao passar pelo centro do tile
+    // Pontua o tile atual só no centro. O mapa zera a célula, então não conta duas vezes.
+    function scoreCenter() {
+      if (!pacman || !isCentered(pacman)) return;
       const tile = map[pacman.row][pacman.col];
-      const center = tileCenter(pacman.col, pacman.row);
-      const atCenter = Math.abs(pacman.x - center.x) < 2 && Math.abs(pacman.y - center.y) < 2;
-
-      if (atCenter) {
+      if (tile === DOT || tile === POWER) {
+        map[pacman.row][pacman.col] = EMPTY;
+        dotsLeft--;
         if (tile === DOT) {
-          map[pacman.row][pacman.col] = EMPTY;
           score += SCORE_DOT;
-          dotsLeft--;
           AudioSys.waka();
-          updateHUD();
-        } else if (tile === POWER) {
-          map[pacman.row][pacman.col] = EMPTY;
+        } else {
           score += SCORE_POWER;
-          dotsLeft--;
           frightenedTimer = FRIGHTENED_DURATION;
           ghostsEaten = 0;
           ghosts.forEach(g => {
-            if (g.state !== 'eaten') g.state = 'frightened';
+            if (g.state !== 'eyes') g.state = 'frightened';
           });
           AudioSys.powerPellet();
-          updateHUD();
         }
+        updateHUD();
+      }
+      if (fruit.active && pacman.col === fruit.col && pacman.row === fruit.row) {
+        fruit.active = false;
+        score += SCORE_FRUIT;
+        AudioSys.fruit();
+        updateHUD();
+      }
+    }
+
+    function updateFruit() {
+      if (!fruit.used && dotsLeft > 0 && totalDots > 0 && dotsLeft <= (totalDots >> 1)) {
+        fruit.used = true;
+        fruit.active = true;
+        fruit.timer = FRUIT_TIME;
+        return;
+      }
+      if (!fruit.active) return;
+      if (--fruit.timer <= 0) fruit.active = false;
+    }
+
+    function updatePacman() {
+      scoreCenter();
+      if (dotsLeft <= 0) {
+        endGame(STATE.WIN);
+        return;
+      }
+      moveEntity(pacman);
+      scoreCenter();
+      updateFruit();
+      if (dotsLeft <= 0) {
+        endGame(STATE.WIN);
+        return;
       }
 
       // Animação da boca
@@ -637,11 +714,6 @@
         if (mouthAngle <= 0.05) mouthDir = 1;
       } else {
         mouthAngle = 0.2;
-      }
-
-      // Vitória
-      if (dotsLeft <= 0) {
-        endGame(STATE.WIN);
       }
     }
 
@@ -688,126 +760,140 @@
         g.color      = cfg.color;
         g.name       = cfg.name;
         g.home       = { ...cfg.start };
-        g.state      = 'chase';   // chase | frightened | eaten
-        g.respawnTimer = 0;
+        g.state      = 'chase';   // chase | frightened | eyes
         return g;
       });
     }
 
-    // IA: escolhe direção no cruzamento ou quando bloqueado
+    // IA: no centro do tile escolhe uma saída aberta (nunca fica virado pra parede)
     function chooseGhostDirection(ghost) {
-      const options = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => {
-        // Evita inverter direção, exceto se não houver alternativa
-        if (d.x === -ghost.dir.x && d.y === -ghost.dir.y) return false;
-        return canMove(ghost.col, ghost.row, d);
-      });
+      const all = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => canMove(ghost.col, ghost.row, d));
+      if (all.length === 0) return { x: 0, y: 0 };
 
-      if (options.length === 0) {
-        // Forçado a voltar
-        const rev = opposite(ghost.dir);
-        if (canMove(ghost.col, ghost.row, rev)) return rev;
-        return ghost.dir;
+      const forward = all.filter(d => !(d.x === -ghost.dir.x && d.y === -ghost.dir.y));
+      const pool = forward.length ? forward : all;
+
+      // Olhos: podem inverter e seguem o caminho mais curto até a casa
+      if (ghost.state === 'eyes') {
+        return directionToward(ghost, GHOST_HOME.x, GHOST_HOME.y, all);
       }
-
-      const center = tileCenter(ghost.col, ghost.row);
-      const atCenter = Math.abs(ghost.x - center.x) < 2 && Math.abs(ghost.y - center.y) < 2;
-      if (!atCenter && ghost.moving) return ghost.dir;
-
-      // Modo comido: volta para casa
-      if (ghost.state === 'eaten') {
-        return directionToward(ghost, GHOST_HOME.x, GHOST_HOME.y, options);
+      if (ghost.state === 'frightened') {
+        const pick = all[Math.floor(Math.random() * all.length)];
+        return { x: pick.x, y: pick.y };
       }
 
       const pacDist = distTiles(ghost, pacman);
-
-      // Modo assustado: movimento aleatório
-      if (ghost.state === 'frightened') {
-        return options[Math.floor(Math.random() * options.length)];
-      }
-
-      // Persegue se próximo ou em cruzamento
-      if (pacDist <= CHASE_DISTANCE || isIntersection(ghost.col, ghost.row)) {
-        if (pacDist <= CHASE_DISTANCE) {
-          return directionToward(ghost, pacman.col, pacman.row, options);
+      const straight = pool.find(d => d.x === ghost.dir.x && d.y === ghost.dir.y);
+      if (!straight || pacDist <= CHASE_DISTANCE || isIntersection(ghost.col, ghost.row)) {
+        if (!straight || pacDist <= CHASE_DISTANCE || Math.random() < 0.6) {
+          return directionToward(ghost, pacman.col, pacman.row, pool);
         }
-        // Cruzamento: 60% perseguir, 40% aleatório
-        if (Math.random() < 0.6) {
-          return directionToward(ghost, pacman.col, pacman.row, options);
-        }
-        return options[Math.floor(Math.random() * options.length)];
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        return { x: pick.x, y: pick.y };
       }
-
-      return ghost.dir;
+      return { x: straight.x, y: straight.y };
     }
 
     // Escolhe direção que minimiza distância Manhattan até alvo
+    // Primeiro passo do caminho mais curto (Manhattan em empate fazia o olho ir e voltar)
     function directionToward(entity, targetCol, targetRow, options) {
+      if (!options || options.length === 0) return { x: 0, y: 0 };
+      if (entity.col === targetCol && entity.row === targetRow) {
+        return { x: entity.dir.x, y: entity.dir.y };
+      }
+
+      const queue = [];
+      const seen = new Set([entity.col + ',' + entity.row]);
+      for (const d of options) {
+        let nc = entity.col + d.x;
+        const nr = entity.row + d.y;
+        if (d.x !== 0 && (nc < 0 || nc >= COLS) && tunnelRow(entity.row)) nc = wrapCol(nc);
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || map[nr][nc] === WALL) continue;
+        if (nc === targetCol && nr === targetRow) return { x: d.x, y: d.y };
+        const key = nc + ',' + nr;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push({ c: nc, r: nr, x: d.x, y: d.y });
+      }
+
+      for (let i = 0; i < queue.length; i++) {
+        const cur = queue[i];
+        for (const d of [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT]) {
+          let nc = cur.c + d.x;
+          const nr = cur.r + d.y;
+          if (d.x !== 0 && (nc < 0 || nc >= COLS) && tunnelRow(cur.r)) nc = wrapCol(nc);
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || map[nr][nc] === WALL) continue;
+          const key = nc + ',' + nr;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (nc === targetCol && nr === targetRow) return { x: cur.x, y: cur.y };
+          queue.push({ c: nc, r: nr, x: cur.x, y: cur.y });
+        }
+      }
+
       let best = options[0];
       let bestDist = Infinity;
       for (const d of options) {
-        const nc = entity.col + d.x;
+        let nc = entity.col + d.x;
         const nr = entity.row + d.y;
+        if (d.x !== 0 && (nc < 0 || nc >= COLS) && tunnelRow(entity.row)) nc = wrapCol(nc);
         const dist = Math.abs(nc - targetCol) + Math.abs(nr - targetRow);
-        if (dist < bestDist) {
+        const reverse = d.x === -entity.dir.x && d.y === -entity.dir.y;
+        const bestRev = best.x === -entity.dir.x && best.y === -entity.dir.y;
+        if (dist < bestDist || (dist === bestDist && bestRev && !reverse)) {
           bestDist = dist;
           best = d;
         }
       }
-      return best;
+      return { x: best.x, y: best.y };
     }
 
     function updateGhosts() {
-      const isFrightened = frightenedTimer > 0;
-
       ghosts.forEach(ghost => {
-        // Fantasma comido aguardando respawn
-        if (ghost.state === 'eaten') {
-          ghost.speed = GHOST_SPEED * 2;
-          if (ghost.col === GHOST_HOME.x && ghost.row === GHOST_HOME.y) {
-            ghost.respawnTimer--;
-            if (ghost.respawnTimer <= 0) {
-              ghost.state = isFrightened ? 'frightened' : 'chase';
-              ghost.speed = GHOST_SPEED;
-            }
-          } else {
-            ghost.dir = directionToward(ghost, GHOST_HOME.x, GHOST_HOME.y,
-              [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => canMove(ghost.col, ghost.row, d)));
-            moveEntity(ghost);
-          }
-          return;
+        // Chegou na casa: volta a ter corpo (assustado se a pílula ainda vale)
+        if (ghost.state === 'eyes' &&
+            ghost.col === GHOST_HOME.x && ghost.row === GHOST_HOME.y &&
+            isCentered(ghost)) {
+          ghost.state = frightenedTimer > 0 ? 'frightened' : 'chase';
         }
 
-        // Atualiza estado conforme timer de power pellet
-        if (!isFrightened && ghost.state === 'frightened') {
+        if (frightenedTimer <= 0 && ghost.state === 'frightened') {
           ghost.state = 'chase';
         }
 
-        ghost.speed = ghost.state === 'frightened' ? GHOST_FRIGHTEN : GHOST_SPEED;
+        if (ghost.state === 'eyes') ghost.speed = GHOST_SPEED * 2;
+        else ghost.speed = ghost.state === 'frightened' ? GHOST_FRIGHTEN : GHOST_SPEED;
 
-        const center = tileCenter(ghost.col, ghost.row);
-        const atCenter = Math.abs(ghost.x - center.x) < ghost.speed &&
-                         Math.abs(ghost.y - center.y) < ghost.speed;
-
-        if (atCenter || !ghost.moving) {
+        if (isCentered(ghost) || !ghost.moving) {
           ghost.dir = chooseGhostDirection(ghost);
         }
-
         moveEntity(ghost);
       });
 
-      if (frightenedTimer > 0) frightenedTimer--;
+      if (frightenedTimer > 0) {
+        frightenedTimer--;
+        if (frightenedTimer === 0) {
+          ghosts.forEach(g => {
+            if (g.state === 'frightened') g.state = 'chase';
+          });
+        }
+      }
     }
 
     function drawGhost(ghost) {
-      if (ghost.state === 'eaten' && ghost.respawnTimer > 0 &&
-          ghost.col === GHOST_HOME.x && ghost.row === GHOST_HOME.y) return;
-
       const x = ghost.x;
       const y = ghost.y;
       const r = TILE / 2 - 2;
 
       ctx.save();
       ctx.translate(x, y);
+
+      // Comido: só os olhos, a caminho da casa (não some)
+      if (ghost.state === 'eyes') {
+        drawGhostEyes(ghost);
+        ctx.restore();
+        return;
+      }
 
       // Corpo do fantasma
       let bodyColor = ghost.color;
@@ -818,11 +904,6 @@
         } else {
           bodyColor = '#2121de';
         }
-      } else if (ghost.state === 'eaten') {
-        // Apenas olhos ao voltar para casa
-        drawGhostEyes(ghost);
-        ctx.restore();
-        return;
       }
 
       // Corpo arredondado com "saia" ondulada
@@ -865,28 +946,32 @@
        ============================================================ */
     function checkCollisions() {
       for (const ghost of ghosts) {
-        if (ghost.state === 'eaten' && ghost.respawnTimer > 0) continue;
+        if (ghost.state === 'eyes') continue;
 
         const dx = pacman.x - ghost.x;
         const dy = pacman.y - ghost.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist >= TILE * 0.75) continue;
 
-        if (dist < TILE * 0.7) {
-          if (ghost.state === 'frightened') {
-            // Come o fantasma
-            const bonus = GHOST_BONUS[Math.min(ghostsEaten, GHOST_BONUS.length - 1)];
-            score += bonus;
-            ghostsEaten++;
-            ghost.state = 'eaten';
-            ghost.respawnTimer = GHOST_RESPAWN_TIME;
-            snapToTile(ghost);
-            AudioSys.eatGhost();
-            updateHUD();
-          } else if (ghost.state !== 'eaten') {
-            // Perde vida
-            loseLife();
-            return;
+        // Só come com a pílula ainda no timer; senão perde vida de verdade
+        if (ghost.state === 'frightened' && frightenedTimer > 0) {
+          const bonus = GHOST_BONUS[Math.min(ghostsEaten, GHOST_BONUS.length - 1)];
+          score += bonus;
+          ghostsEaten++;
+          ghost.state = 'eyes';
+          ghost.speed = GHOST_SPEED * 2;
+          const col = Math.floor(ghost.x / TILE);
+          const row = Math.floor(ghost.y / TILE);
+          if (!isWall(col, row)) {
+            ghost.col = col;
+            ghost.row = row;
           }
+          snapToTile(ghost);
+          AudioSys.eatGhost();
+          updateHUD();
+        } else {
+          loseLife();
+          return;
         }
       }
     }
@@ -935,6 +1020,23 @@
           }
         }
       }
+    }
+
+    function drawFruit() {
+      if (!fruit.active) return;
+      const x = fruit.col * TILE + TILE / 2;
+      const y = fruit.row * TILE + TILE / 2;
+      ctx.fillStyle = '#e31c3d';
+      ctx.beginPath();
+      ctx.arc(x - 3, y + 1, 4, 0, Math.PI * 2);
+      ctx.arc(x + 3, y + 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3dcc3d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - 2, y - 2);
+      ctx.quadraticCurveTo(x + 1, y - 9, x + 4, y - 1);
+      ctx.stroke();
     }
 
     /* ============================================================
@@ -995,6 +1097,11 @@
 
       pacman = createPacman();
       ghosts = createGhosts();
+      fruit.col = FRUIT_POS.x;
+      fruit.row = FRUIT_POS.y;
+      fruit.active = false;
+      fruit.timer = 0;
+      fruit.used = false;
 
       updateHUD();
       hud.classList.add('visible');
@@ -1054,7 +1161,9 @@
 
         case STATE.PLAYING:
           updatePacman();
+          if (gameState !== STATE.PLAYING) break;
           updateGhosts();
+          if (gameState !== STATE.PLAYING) break;
           checkCollisions();
           break;
 
@@ -1086,6 +1195,7 @@
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       drawMap();
+      drawFruit();
 
       if (pacman) drawPacman();
 
@@ -1124,8 +1234,8 @@
         e.preventDefault();
         if (pacman && (gameState === STATE.PLAYING || gameState === STATE.READY)) {
           pacman.nextDir = { ...dir };
-          // Se parado, tenta mover imediatamente
-          if (!pacman.moving) trySetDirection(pacman);
+          // Curva no centro; meia-volta entra na hora
+          trySetDirection(pacman);
         }
       }
     });
@@ -1155,6 +1265,7 @@
       } else {
         pacman.nextDir = dy > 0 ? { ...DIR.DOWN } : { ...DIR.UP };
       }
+      if (gameState === STATE.PLAYING || gameState === STATE.READY) trySetDirection(pacman);
     }, { passive: false });
 
     /* ============================================================

@@ -152,6 +152,17 @@
       border-color: var(--player-x);
     }
 
+    .btn-impossible {
+      background: linear-gradient(135deg, #5b4dff, #9b2c8a);
+      color: white;
+      box-shadow: 0 4px 15px rgba(91, 77, 255, 0.35);
+    }
+
+    .btn-impossible:hover, .btn-impossible:focus-visible {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px rgba(91, 77, 255, 0.5);
+    }
+
     .btn:active {
       transform: scale(0.97);
     }
@@ -468,6 +479,10 @@
             <span class="btn-icon">🤖</span>
             1 Jogador vs IA
           </button>
+          <button class="btn btn-impossible" id="btn-impossible" type="button" title="A IA joga perfeito e nunca perde">
+            <span class="btn-icon">🧠</span>
+            IA Impossível
+          </button>
           <button class="btn btn-secondary" id="btn-2players" type="button">
             <span class="btn-icon">👥</span>
             2 Jogadores
@@ -557,9 +572,13 @@
     let board = Array(9).fill(null);
     let currentPlayer = 'X';
     let gameMode = null;       // '1p' ou '2p'
+    let difficulty = 'normal'; // 'normal' ou 'impossible'
     let gameOver = false;
     let winningLine = null;
     let isAiThinking = false;
+    let roundId = 0;           // invalida timeout de uma partida já encerrada
+    let aiTimer = null;
+    let resultTimer = null;
 
     // ----- Elementos DOM -----
     const menuScreen = document.getElementById('menu-screen');
@@ -648,22 +667,35 @@
       screen.classList.add('active');
     }
 
-    function startGame(mode) {
+    function openingStatus() {
+      if (gameMode === '1p' && difficulty === 'impossible') {
+        return 'Modo impossível: você é o X. A IA não perde.';
+      }
+      if (gameMode === '1p') return 'Você é o X. Boa sorte!';
+      return 'Jogador X começa!';
+    }
+
+    function startGame(mode, level) {
       initAudio();
       playClickSound();
       gameMode = mode;
+      difficulty = mode === '1p' && level === 'impossible' ? 'impossible' : 'normal';
       resetGame();
       showScreen(gameScreen);
       updateTurnDisplay();
-      statusMessage.textContent = mode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+      statusMessage.textContent = openingStatus();
       statusMessage.className = 'status-message';
     }
 
     function goToMenu() {
+      roundId++;
+      clearAiTimer();
+      isAiThinking = false;
       playClickSound();
       hideResultModal();
       showScreen(menuScreen);
       gameMode = null;
+      difficulty = 'normal';
     }
 
     // ----- Tabuleiro -----
@@ -680,7 +712,16 @@
       }
     }
 
+    function clearAiTimer() {
+      if (aiTimer !== null) {
+        clearTimeout(aiTimer);
+        aiTimer = null;
+      }
+    }
+
     function resetGame() {
+      roundId++;
+      clearAiTimer();
       board = Array(9).fill(null);
       currentPlayer = 'X';
       gameOver = false;
@@ -705,7 +746,9 @@
         } else {
           cell.setAttribute('aria-label', `Célula ${i + 1}, vazia`);
         }
-        if (gameOver || isAiThinking) cell.classList.add('disabled');
+        const locked = gameOver || isAiThinking;
+        if (locked) cell.classList.add('disabled');
+        cell.disabled = locked;
         if (winningLine && winningLine.includes(i)) cell.classList.add('winner');
       });
     }
@@ -721,14 +764,18 @@
     }
 
     // ----- Lógica de vitória -----
-    function checkWinner() {
+    function findWin(state) {
       for (const line of WINNING_LINES) {
         const [a, b, c] = line;
-        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-          return { winner: board[a], line };
+        if (state[a] && state[a] === state[b] && state[a] === state[c]) {
+          return { winner: state[a], line };
         }
       }
       return null;
+    }
+
+    function checkWinner() {
+      return findWin(board);
     }
 
     function isBoardFull() {
@@ -744,10 +791,10 @@
       winLinePath.setAttribute('y1', y1);
       winLinePath.setAttribute('x2', x2);
       winLinePath.setAttribute('y2', y2);
-      // Reinicia animação da linha
+      // <line> SVG não tem offsetHeight; reflow no <svg> reinicia o traço
       winLinePath.style.animation = 'none';
-      winLinePath.offsetHeight; // força reflow
-      winLinePath.style.animation = '';
+      void winLineSvg.getBoundingClientRect();
+      winLinePath.style.animation = 'drawLine 0.6s ease forwards 0.2s';
       winLineSvg.classList.add('visible');
     }
 
@@ -755,9 +802,55 @@
       winLineSvg.classList.remove('visible');
     }
 
-    // ----- IA simples: tenta ganhar, bloqueia, centro, cantos, aleatório -----
+    // ----- IA: heurística (normal) ou minimax (impossível) -----
     function getAvailableMoves() {
       return board.map((v, i) => v === null ? i : null).filter(v => v !== null);
+    }
+
+    // O maximiza, X minimiza. Vitória mais curta vale mais que uma tardia.
+    function minimax(state, player, depth, alpha = -Infinity, beta = Infinity) {
+      const found = findWin(state);
+      if (found) return found.winner === 'O' ? 10 - depth : depth - 10;
+      if (state.every(cell => cell !== null)) return 0;
+
+      const maximize = player === 'O';
+      let best = maximize ? -Infinity : Infinity;
+      for (let i = 0; i < 9; i++) {
+        if (state[i] !== null) continue;
+        state[i] = player;
+        const score = minimax(state, maximize ? 'X' : 'O', depth + 1, alpha, beta);
+        state[i] = null;
+        if (maximize) {
+          if (score > best) best = score;
+          if (best > alpha) alpha = best;
+        } else {
+          if (score < best) best = score;
+          if (best < beta) beta = best;
+        }
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+
+    function getPerfectAiMove() {
+      const state = board.slice();
+      let bestScore = -Infinity;
+      const bestMoves = [];
+      for (let i = 0; i < 9; i++) {
+        if (state[i] !== null) continue;
+        state[i] = 'O';
+        const score = minimax(state, 'X', 1);
+        state[i] = null;
+        if (score > bestScore) {
+          bestScore = score;
+          bestMoves.length = 0;
+          bestMoves.push(i);
+        } else if (score === bestScore) {
+          bestMoves.push(i);
+        }
+      }
+      if (bestMoves.length === 0) return null;
+      return bestMoves[Math.floor(Math.random() * bestMoves.length)];
     }
 
     /** Verifica se um jogador venceria ao jogar em `index` */
@@ -770,6 +863,7 @@
     }
 
     function getAiMove() {
+      if (difficulty === 'impossible') return getPerfectAiMove();
       const moves = getAvailableMoves();
       if (moves.length === 0) return null;
 
@@ -798,13 +892,14 @@
 
     // ----- Ações de jogo -----
     function handleCellClick(index) {
-      if (gameOver || board[index] || isAiThinking) return;
-      if (gameMode === '1p' && currentPlayer === 'O') return;
-
+      if (gameOver || isAiThinking || board[index] != null) return;
+      if (gameMode === '1p' && currentPlayer !== 'X') return;
       makeMove(index);
     }
 
     function makeMove(index) {
+      if (gameOver || board[index] != null) return;
+      const scheduledRound = roundId;
       board[index] = currentPlayer;
       playMoveSound();
       renderBoard();
@@ -823,39 +918,35 @@
       currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
       updateTurnDisplay();
 
-      // IA joga após o jogador humano (modo 1 jogador)
-      if (gameMode === '1p' && currentPlayer === 'O' && !gameOver) {
+      // IA joga após o humano. O timeout guarda a rodada: reiniciar não deixa lance fantasma.
+      if (gameMode === '1p' && currentPlayer === 'O') {
         isAiThinking = true;
         renderBoard();
-        setTimeout(() => {
-          const aiMove = getAiMove();
-          if (aiMove !== null) {
-            board[aiMove] = 'O';
-            playMoveSound();
+        clearAiTimer();
+        aiTimer = setTimeout(() => {
+          aiTimer = null;
+          if (scheduledRound !== roundId) return;
+          if (gameOver || currentPlayer !== 'O') {
             isAiThinking = false;
             renderBoard();
-
-            const aiResult = checkWinner();
-            if (aiResult) {
-              endGame(aiResult.winner, aiResult.line);
-              return;
-            }
-            if (isBoardFull()) {
-              endGame(null);
-              return;
-            }
-            currentPlayer = 'X';
-            updateTurnDisplay();
-          } else {
-            isAiThinking = false;
-            renderBoard();
+            return;
           }
+          const aiMove = getAiMove();
+          isAiThinking = false;
+          if (aiMove == null || board[aiMove] != null) {
+            renderBoard();
+            return;
+          }
+          makeMove(aiMove);
         }, 450);
       }
     }
 
     function endGame(winner, line = null) {
+      if (gameOver) return;
+      clearAiTimer();
       gameOver = true;
+      isAiThinking = false;
       winningLine = line;
       renderBoard();
 
@@ -885,27 +976,37 @@
     function showResultModal(title, text) {
       resultTitle.textContent = title;
       resultText.textContent = text;
-      setTimeout(() => resultOverlay.classList.add('visible'), 600);
+      if (resultTimer !== null) clearTimeout(resultTimer);
+      resultTimer = setTimeout(() => {
+        resultTimer = null;
+        if (!gameOver) return;
+        resultOverlay.classList.add('visible');
+      }, 600);
     }
 
     function hideResultModal() {
+      if (resultTimer !== null) {
+        clearTimeout(resultTimer);
+        resultTimer = null;
+      }
       resultOverlay.classList.remove('visible');
     }
 
     // ----- Event listeners -----
-    document.getElementById('btn-1player').addEventListener('click', () => startGame('1p'));
+    document.getElementById('btn-1player').addEventListener('click', () => startGame('1p', 'normal'));
+    document.getElementById('btn-impossible').addEventListener('click', () => startGame('1p', 'impossible'));
     document.getElementById('btn-2players').addEventListener('click', () => startGame('2p'));
     document.getElementById('btn-menu').addEventListener('click', goToMenu);
     document.getElementById('btn-restart').addEventListener('click', () => {
       playClickSound();
       resetGame();
-      statusMessage.textContent = gameMode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+      statusMessage.textContent = openingStatus();
     });
     document.getElementById('btn-play-again').addEventListener('click', () => {
       playClickSound();
       hideResultModal();
       resetGame();
-      statusMessage.textContent = gameMode === '1p' ? 'Você é o X. Boa sorte!' : 'Jogador X começa!';
+      statusMessage.textContent = openingStatus();
     });
     document.getElementById('btn-result-menu').addEventListener('click', goToMenu);
 
